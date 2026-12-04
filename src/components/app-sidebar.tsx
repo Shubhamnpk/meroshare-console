@@ -17,6 +17,7 @@ import {
   Rocket,
   Send,
   Settings,
+  Sparkles,
   UserRound,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -44,6 +45,9 @@ export const IPO_NAV: NavItem[] = [
 ];
 
 export const TRADE_NAV: NavItem[] = [{ to: "/broker", label: "Broker Account", icon: ArrowLeftRight }];
+
+/** Beta-gated: only rendered when the advisor is enabled in Settings. */
+export const ADVISOR_NAV: NavItem[] = [{ to: "/assistant", label: "Sarathi", icon: Sparkles }];
 
 export const ACCOUNT_NAV: NavItem[] = [
   { to: "/profile", label: "My Profile", icon: UserRound },
@@ -164,7 +168,7 @@ function Brand({ collapsed, onToggle }: { collapsed: boolean; onToggle?: () => v
 
 export function MobileNav() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const { edisBeta } = useSettings();
+  const { edisBeta, aiAdvisor } = useSettings();
   const connections = useQuery(brokerConnectionsQuery());
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -182,6 +186,7 @@ export function MobileNav() {
     { to: "/terminal", label: "Terminal", icon: ChartCandlestick },
     { to: "/analytics", label: "Analytics", icon: BarChart3 },
     { to: "/tools", label: "Tools", icon: Blocks },
+    ...(aiAdvisor ? ADVISOR_NAV : []),
     ...IPO_NAV.filter((item) => item.to !== "/edis" || edisBeta),
     ...(brokerLinked ? TRADE_NAV : []),
     ...ACCOUNT_NAV,
@@ -289,7 +294,7 @@ function MobileTab({ item, active }: { item: NavItem; active: boolean }) {
 
 export function AppSidebar({ collapsed, onToggleCollapsed }: { collapsed: boolean; onToggleCollapsed: () => void }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const { edisBeta } = useSettings();
+  const { edisBeta, aiAdvisor } = useSettings();
   const connections = useQuery(brokerConnectionsQuery());
   const yoActive = (() => {
     try {
@@ -309,6 +314,7 @@ export function AppSidebar({ collapsed, onToggleCollapsed }: { collapsed: boolea
   // EDIS is beta-gated; broker trading hides until a broker is linked.
   const ipoNav = IPO_NAV.filter((item) => item.to !== "/edis" || edisBeta);
   const tradeNav = TRADE_NAV.filter(() => brokerLinked);
+  const overviewNav = aiAdvisor ? [...PRIMARY_NAV, ...ADVISOR_NAV] : PRIMARY_NAV;
 
   return (
     <aside
@@ -321,7 +327,7 @@ export function AppSidebar({ collapsed, onToggleCollapsed }: { collapsed: boolea
     >
       <Brand collapsed={collapsed} onToggle={onToggleCollapsed} />
       <nav className="flex-1 overflow-y-auto px-2 pb-4">
-        <NavGroup title="Overview" items={PRIMARY_NAV} pathname={pathname} collapsed={collapsed} />
+        <NavGroup title="Overview" items={overviewNav} pathname={pathname} collapsed={collapsed} />
         {tradeNav.length > 0 ? (
           <NavGroup title="Trading" items={tradeNav} pathname={pathname} collapsed={collapsed} />
         ) : null}

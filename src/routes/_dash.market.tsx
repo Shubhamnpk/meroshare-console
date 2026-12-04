@@ -33,6 +33,7 @@ import { avgCashLast5Y, avgTotalLast5Y } from "@/lib/nepse/timeline";
 import type { DividendRow } from "@/lib/nepse/types";
 import { formatDateTime, formatNpr, formatNumber, formatPercent, formatQty, sessionAgeLabel } from "@/lib/format";
 import { sectorOf } from "@/lib/nepse/sectors";
+import { isNepseScheduledSession, msUntilNextNepseOpen } from "@/lib/nepse/market-hours";
 import { normalizeWorldSymbol } from "@/lib/world/symbols";
 import { useWatchlist } from "@/lib/watchlist";
 import { useSettings } from "@/lib/settings";
@@ -161,13 +162,18 @@ function IndexCard({ index, onExpand, className }: { index: MarketIndex; onExpan
 function MarketPage() {
   const navigate = useNavigate();
   const { autoRefresh, refreshMinutes } = useSettings();
+  const interval = autoRefresh ? Math.max(60_000, refreshMinutes * 60_000) : false;
   const snapshot = useQuery({
     ...marketSnapshotQuery(),
-    refetchInterval: autoRefresh ? refreshMinutes * 60_000 : false,
+    refetchInterval: (query) => {
+      if (!autoRefresh) return false;
+      if (query.state.data?.status.isOpen) return interval;
+      return isNepseScheduledSession() ? 60_000 : msUntilNextNepseOpen();
+    },
   });
   const movers = useQuery({
     ...marketMoversQuery(),
-    refetchInterval: autoRefresh ? refreshMinutes * 60_000 : false,
+    refetchInterval: autoRefresh && snapshot.data?.status.isOpen ? interval : false,
   });
   const sectors = useQuery(marketSectorsQuery());
   const watchlist = useWatchlist();

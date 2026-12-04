@@ -1373,13 +1373,10 @@ function TerminalPage() {
   const mirrorBars = series.data?.bars ?? NO_BARS;
   const mirrorIntraday = series.data?.intraday ?? NO_POINTS;
   const hasMirror = mirrorBars.length > 0 || mirrorIntraday.length > 0;
-  const hasMirrorIntraday = mirrorIntraday.length >= 2;
-  const useUdf =
-    mode === "scrip" &&
-    state.range === "1D" &&
-    !hasMirrorIntraday &&
-    (udfBars.length > 0 || udfIntraday.length > 0) &&
-    !isIndexEarly;
+  const hasUdf = udfBars.length > 0 || udfIntraday.length > 0;
+  // UDF is the preferred 1D source: real OHLC candles plus real volume.
+  // The mirror ticks stay as the fallback when UDF comes back dry.
+  const useUdf = mode === "scrip" && state.range === "1D" && hasUdf && !isIndexEarly;
   const activeBars =
     mode === "portfolio"
       ? state.range === "1D" && portfolioIntraday.length >= 2
@@ -1501,7 +1498,9 @@ function TerminalPage() {
           : state.range === "1W"
             ? indexDaily.isPending || ((indexDaily.data ?? []).length === 0 && indexHistory.isPending)
             : indexDaily.isPending
-        : series.isPending || (useUdf ? false : udf.isPending && state.range === "1D" && !hasMirrorIntraday);
+        : mode === "scrip" && state.range === "1D"
+          ? !hasUdf && !hasMirror && (udf.isPending || series.isPending)
+          : series.isPending;
   // 1D preference on every chart open: picking another symbol (watchlist,
   // search, orders, holdings, deep link) restarts at 1D; the effect below
   // parks it on 1W if that symbol has no intraday source.

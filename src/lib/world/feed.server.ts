@@ -81,12 +81,12 @@ async function fetchJson(url: string): Promise<unknown | null> {
   }
 }
 
-async function cachedJson<T>(key: string, url: string, ttlMs: number): Promise<{ data: T | null; hit: boolean }> {
+async function cachedJson<T>(key: string, url: string, ttlMs: number | ((data: T) => number)): Promise<{ data: T | null; hit: boolean }> {
   const now = Date.now();
   const hit = cache.get(key);
   if (hit && hit.expires > now) return { data: hit.value as T, hit: true };
   const data = (await fetchJson(url)) as T | null;
-  if (data != null) cache.set(key, { value: data, expires: now + ttlMs });
+  if (data != null) cache.set(key, { value: data, expires: Date.now() + (typeof ttlMs === "function" ? ttlMs(data) : ttlMs) });
   return { data, hit: false };
 }
 
@@ -190,15 +190,27 @@ const YAHOO_RANGE: Record<WorldRange, { range: string; interval: string }> = {
 async function yahooDocument(
   symbol: string,
   range: WorldRange,
+  quoteFreshness = false,
 ): Promise<{ bars: WorldBar[]; meta: Record<string, unknown> } | null> {
   const { range: r, interval } = YAHOO_RANGE[range];
-  const key = `world:yahoo:${symbol}:${range}`;
+  const key = quoteFreshness ? `world:yahoo-quote:${symbol}` : `world:yahoo:${symbol}:${range}`;
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${r}&interval=${interval}&events=div%2Csplits`;
-  const { data } = await cachedJson<unknown>(key, url, TTL_HISTORY);
+  const { data } = await cachedJson<unknown>(key, url, quoteFreshness ? yahooQuoteTtl : TTL_HISTORY);
   if (data == null) return null;
   const parsed = parseYahooChart(data);
   if (parsed.bars.length === 0) return null;
   return parsed;
+}
+
+function yahooQuoteTtl(data: unknown): number {
+  const parsed = parseYahooChart(data);
+  const period = parsed.meta["currentTradingPeriod"] as { regular?: { start?: unknown; end?: unknown } } | undefined;
+  const start = num(period?.regular?.start) * 1000;
+  const end = num(period?.regular?.end) * 1000;
+  const now = Date.now();
+  if (start > now && start - now < 15 * 60_000) return Math.max(1_000, start - now);
+  if (start > 0 && end > now && start <= now) return TTL_QUOTE;
+  return start > 0 && end > 0 ? 15 * 60_000 : TTL_QUOTE;
 }
 
 function yahooQuoteFrom(symbol: string, parsed: { bars: WorldBar[]; meta: Record<string, unknown> }): WorldQuote {
@@ -352,7 +364,7 @@ async function stooqQuote(symbol: string): Promise<WorldQuote | null> {
 /** Live quote with fallback: Yahoo → Finnhub (keyed, US) → Stooq. Null = uncovered (incl. NEPSE tickers). */
 export async function worldQuote(symbol: string): Promise<WorldQuote | null> {
   const upper = symbol.toUpperCase();
-  const parsed = await yahooDocument(upper, "1M");
+  const parsed = await yahooDocument(upper, "1M", true);
   if (parsed) return yahooQuoteFrom(upper, parsed);
   const finnhub = await finnhubQuote(upper);
   if (finnhub) return finnhub;

@@ -13,6 +13,10 @@ function toDateInput(iso: string): string {
   return new Date(t).toISOString().slice(0, 10);
 }
 
+function gbp(v: number): string {
+  return new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" }).format(v);
+}
+
 /** Edit quantity / price / date / notes. Side, symbol and currency are fixed. */
 export function GlobalTxnEditDialog({ txn, onOpenChange }: { txn: GlobalTxn | null; onOpenChange: () => void }) {
   const [qty, setQty] = useState("");
@@ -84,6 +88,42 @@ export function GlobalTxnEditDialog({ txn, onOpenChange }: { txn: GlobalTxn | nu
             <Label htmlFor="gtxn-notes">Notes</Label>
             <Input id="gtxn-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
+          {txn && txn.feesGbp > 0 ? (
+            <div className="col-span-2 rounded-xl border border-border/60 bg-muted/20 px-3 py-2.5">
+              <p className="text-xs font-semibold">
+                Fees paid
+                <span className="ml-1.5 font-normal text-muted-foreground">from the imported statement</span>
+              </p>
+              <div className="mt-1.5 space-y-1 text-xs">
+                {txn.feeParts && txn.feeParts.conversion > 0 ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Currency conversion</span>
+                    <span className="num font-medium">{gbp(txn.feeParts.conversion)}</span>
+                  </div>
+                ) : null}
+                {txn.feeParts && txn.feeParts.stamp > 0 ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Stamp duty</span>
+                    <span className="num font-medium">{gbp(txn.feeParts.stamp)}</span>
+                  </div>
+                ) : null}
+                {txn.feeParts && txn.feeParts.withholding > 0 ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Withholding tax</span>
+                    <span className="num font-medium">{gbp(txn.feeParts.withholding)}</span>
+                  </div>
+                ) : null}
+                <div
+                  className={`flex items-center justify-between gap-2 font-semibold ${
+                    txn.feeParts ? "border-t border-border/40 pt-1" : ""
+                  }`}
+                >
+                  <span>{txn.feeParts ? "Total fees" : "Fees"}</span>
+                  <span className="num">{gbp(txn.feesGbp)}</span>
+                </div>
+              </div>
+            </div>
+          ) : null}
         </div>
         {error ? <p className="text-xs font-medium text-destructive">{error}</p> : null}
         <div className="flex justify-end gap-2">

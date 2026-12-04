@@ -40,7 +40,10 @@ interface CacheEntry {
 }
 
 const cache = new Map<string, CacheEntry>();
-const TTL_SLOW = 30 * 60_000;
+const inFlight = new Map<string, Promise<unknown | null>>();
+const retryAfter = new Map<string, number>();
+const TTL_SLOW = 6 * 60 * 60_000;
+const TTL_LIVE = 30 * 60_000;
 /** Aggregated maps fan out to dozens of upstream calls - cache them longer. */
 const TTL_MAP = 2 * 60 * 60_000;
 
@@ -68,22 +71,35 @@ async function mfJson<T>(path: string, ttlMs = TTL_SLOW): Promise<T | null> {
   const hit = cache.get(url);
   const now = Date.now();
   if (hit && hit.expires > now) return hit.value as T;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 10_000);
+  if ((retryAfter.get(url) ?? 0) > now) return (hit?.value as T | undefined) ?? null;
+  const pending = inFlight.get(url);
+  if (pending) return (await pending) as T | null;
+
+  const request = (async (): Promise<T | null> => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 10_000);
+    try {
+      const res = await fetch(url, {
+        headers: { Accept: "application/json" },
+        signal: ctrl.signal,
+      });
+      if (!res.ok) throw new Error(`mf feed ${res.status}`);
+      const data = (await res.json()) as T;
+      cache.set(url, { value: data, expires: Date.now() + ttlMs });
+      retryAfter.delete(url);
+      return data;
+    } catch {
+      retryAfter.set(url, Date.now() + (hit ? 5 * 60_000 : 60_000));
+      return (hit?.value as T | undefined) ?? null;
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+  inFlight.set(url, request);
   try {
-    const res = await fetch(url, {
-      headers: { Accept: "application/json" },
-      signal: ctrl.signal,
-    });
-    if (!res.ok) throw new Error(`mf feed ${res.status}`);
-    const data = (await res.json()) as T;
-    cache.set(url, { value: data, expires: now + ttlMs });
-    return data;
-  } catch {
-    if (hit) return hit.value as T;
-    return null;
+    return await request;
   } finally {
-    clearTimeout(timer);
+    if (inFlight.get(url) === request) inFlight.delete(url);
   }
 }
 
@@ -112,7 +128,7 @@ export async function getMfManagers(): Promise<MfManager[]> {
 
 /** Upstream feed liveness: scheme/manager counts and snapshot freshness. */
 export async function getMfFeedHealth(): Promise<MfFeedHealth | null> {
-  const data = await mfJson<Rec>(`/health`);
+  const data = await mfJson<Rec>(`/health`, TTL_LIVE);
   if (!data || typeof data !== "object") return null;
   const adapters = Array.isArray(data["adapters_implemented"])
     ? (data["adapters_implemented"] as unknown[]).flatMap((a) => (typeof a === "string" ? [a] : []))
@@ -193,7 +209,8 @@ function toPerformance(row: Rec): MfPerformance | null {
 
 export async function getMfPerformance(symbols?: string[]): Promise<MfPerformance[]> {
   const qs = symbols && symbols.length > 0 ? `?symbols=${encodeURIComponent(symbols.join(","))}` : "";
-  const data = await mfJson<Rec[] | Rec>(`/performance${qs}`);
+  // Contains current market LTP/NAV values; keep it on the shorter cadence.
+  const data = await mfJson<Rec[] | Rec>(`/performance${qs}`, TTL_LIVE);
   const list = Array.isArray(data) ? data : data ? [data] : [];
   return list.flatMap((r) => {
     const p = toPerformance(r as Rec);
@@ -232,7 +249,8 @@ function toHolding(row: Rec): MfHolding | null {
 }
 
 async function getMfHoldings(symbol: string): Promise<MfHolding[]> {
-  const data = await mfJson<Rec | Rec[]>(`/schemes/${encodeURIComponent(symbol)}/holdings`);
+  // Holdings include current LTP and market value as well as slower holdings data.
+  const data = await mfJson<Rec | Rec[]>(`/schemes/${encodeURIComponent(symbol)}/holdings`, TTL_LIVE);
   // API returns { symbol, count, holdings: [...] } or a flat array
   const list = Array.isArray(data) ? data : Array.isArray(data?.["holdings"]) ? (data!["holdings"] as Rec[]) : [];
   return list

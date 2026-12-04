@@ -13,6 +13,7 @@ import type {
   DailyBar,
   DividendRow,
   ExchangeMessageRow,
+  FinancialDoc,
   FinancialReport,
   IpoArchiveRow,
   LivePrice,
@@ -34,6 +35,7 @@ import { monthKeyFromEpoch, monthStartEpoch, unitsHeldAt, type UnitSnapshot } fr
 import { fetchUdfHistory, udfToBars } from "../charts/udf";
 import { vendoredSectorMap } from "./sectors";
 import { canonicalSymbol, matchSymbols } from "./aliases";
+import { isNepseScheduledSession, nepseLiveTtl } from "./market-hours";
 
 const NEPSE_API = process.env["NEPSE_API_URL"];
 
@@ -55,6 +57,8 @@ interface CacheEntry {
 }
 
 const cache = new Map<string, CacheEntry>();
+const inFlight = new Map<string, Promise<{ data: unknown | null; stale: boolean }>>();
+const retryAfter = new Map<string, number>();
 
 function num(value: unknown): number {
   if (typeof value === "number") return Number.isFinite(value) ? value : 0;
@@ -78,28 +82,46 @@ export async function feedJson<T>(url: string, ttlMs: number): Promise<{ data: T
   const key = url;
   const hit = cache.get(key);
   const now = Date.now();
-  if (hit && hit.expires > now) return { data: hit.value as T, stale: false };
+  const retryAt = retryAfter.get(key) ?? 0;
+  if (hit && hit.expires > now) return { data: hit.value as T, stale: retryAt > now };
+  if (retryAt > now) return { data: hit ? (hit.value as T) : null, stale: true };
+  const pending = inFlight.get(key);
+  if (pending) return (await pending) as { data: T | null; stale: boolean };
 
-  try {
-    // Give the upstream 8s; slower than that and it counts as failed so the
-    // fallback source (or stale cache) takes over instead of hanging the page.
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 8000);
+  const request = (async (): Promise<{ data: T | null; stale: boolean }> => {
     try {
-      const res = await fetch(url, {
-        headers: { Accept: "application/json" },
-        signal: ctrl.signal,
-      });
-      if (!res.ok) throw new Error(`feed ${res.status}`);
-      const data = (await res.json()) as T;
-      cache.set(key, { value: data, expires: now + ttlMs, fetchedAt: now });
-      return { data, stale: false };
-    } finally {
-      clearTimeout(timer);
+      // Give the upstream 8s; slower than that and it counts as failed so the
+      // fallback source (or stale cache) takes over instead of hanging the page.
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 8000);
+      try {
+        const res = await fetch(url, {
+          headers: { Accept: "application/json" },
+          signal: ctrl.signal,
+        });
+        if (!res.ok) throw new Error(`feed ${res.status}`);
+        const data = (await res.json()) as T;
+        cache.set(key, { value: data, expires: Date.now() + ttlMs, fetchedAt: Date.now() });
+        retryAfter.delete(key);
+        return { data, stale: false };
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      if (hit) {
+        // Avoid retrying a failed stale refresh on every concurrent page load.
+        retryAfter.set(key, Date.now() + 5 * 60_000);
+        return { data: hit.value as T, stale: true };
+      }
+      retryAfter.set(key, Date.now() + 60_000);
+      return { data: null, stale: true };
     }
-  } catch {
-    if (hit) return { data: hit.value as T, stale: true };
-    return { data: null, stale: true };
+  })();
+  inFlight.set(key, request);
+  try {
+    return await request;
+  } finally {
+    if (inFlight.get(key) === request) inFlight.delete(key);
   }
 }
 
@@ -131,8 +153,8 @@ async function withFallback<T>(
 }
 
 /** One movers list out of the YONEPSE combined top-stocks file (cached per URL). */
-async function yonepseTopStocks(key: string): Promise<{ data: Rec[] | null; stale: boolean }> {
-  const { data, stale } = await feedJson<Rec>(`${YONEPSE_BASE}/data/market/top_stocks.json`, TTL.fast);
+async function yonepseTopStocks(key: string, ttl: number = TTL.fast): Promise<{ data: Rec[] | null; stale: boolean }> {
+  const { data, stale } = await feedJson<Rec>(`${YONEPSE_BASE}/data/market/top_stocks.json`, ttl);
   const rows = Array.isArray(data?.[key]) ? (data![key] as unknown as Rec[]) : null;
   return { data: rows ?? null, stale };
 }
@@ -140,7 +162,6 @@ async function yonepseTopStocks(key: string): Promise<{ data: Rec[] | null; stal
 const TTL = {
   fast: 60_000,
   medium: 5 * 60_000,
-  slow: 30 * 60_000,
   daily: 6 * 60 * 60_000,
 } as const;
 
@@ -167,9 +188,10 @@ async function getSectorMap(): Promise<Map<string, string>> {
 }
 
 export async function getLivePrices(): Promise<{ prices: LivePrice[]; stale: boolean }> {
+  const ttl = nepseLiveTtl();
   const [primary, yonepseFile, sectors] = await Promise.all([
-    bitnepalJson<Rec[]>("/prices/today", TTL.fast),
-    feedJson<Rec[]>(`${YONEPSE_BASE}/data/market/live.json`, TTL.fast),
+    bitnepalJson<Rec[]>("/prices/today", ttl),
+    feedJson<Rec[]>(`${YONEPSE_BASE}/data/market/live.json`, ttl),
     getSectorMap(),
   ]);
   // Accept both shapes: bitnepal (lastUpdatedPrice/…) and YONEPSE (ltp/…).
@@ -244,8 +266,9 @@ export async function getMarketStatus(): Promise<MarketStatus> {
 }
 
 export async function getIndices(): Promise<MarketIndex[]> {
-  const { data } = await withFallback(bitnepalJson<Rec[]>("/indices/nepse", TTL.fast), () =>
-    feedJson<Rec[]>(`${YONEPSE_BASE}/data/market/indices.json`, TTL.fast),
+  const ttl = nepseLiveTtl();
+  const { data } = await withFallback(bitnepalJson<Rec[]>("/indices/nepse", ttl), () =>
+    feedJson<Rec[]>(`${YONEPSE_BASE}/data/market/indices.json`, ttl),
   );
   return (data ?? []).map((row) => ({
     name: str(row["index"]) ?? "Index",
@@ -262,7 +285,8 @@ export async function getIndices(): Promise<MarketIndex[]> {
 }
 
 export async function getSectorIndices(): Promise<SectorIndex[]> {
-  const { data } = await bitnepalJson<Rec[]>("/indices/subindices", TTL.medium);
+  const ttl = isNepseScheduledSession() ? TTL.medium : nepseLiveTtl();
+  const { data } = await bitnepalJson<Rec[]>("/indices/subindices", ttl);
   return (data ?? []).map((row) => {
     const name = str(row["index"]) ?? "Sector";
     return {
@@ -277,8 +301,9 @@ export async function getSectorIndices(): Promise<SectorIndex[]> {
 }
 
 export async function getMarketSummary(): Promise<MarketSummaryRow[]> {
-  const { data } = await withFallback(bitnepalJson<Rec[]>("/market/summary", TTL.fast), () =>
-    feedJson<Rec[]>(`${YONEPSE_BASE}/data/market/summary.json`, TTL.fast),
+  const ttl = nepseLiveTtl();
+  const { data } = await withFallback(bitnepalJson<Rec[]>("/market/summary", ttl), () =>
+    feedJson<Rec[]>(`${YONEPSE_BASE}/data/market/summary.json`, ttl),
   );
   return (data ?? []).map((row) => ({
     detail: str(row["detail"]) ?? "",
@@ -302,12 +327,13 @@ function movers(rows: Rec[] | undefined, valueKey: string, label: string): Mover
 }
 
 export async function getTopStocks(): Promise<TopStocks> {
+  const ttl = nepseLiveTtl();
   const [gainers, losers, turnover, volume, transactions] = await Promise.all([
-    withFallback(bitnepalJson<Rec[]>("/prices/top/gainers", TTL.fast), () => yonepseTopStocks("top_gainer")),
-    withFallback(bitnepalJson<Rec[]>("/prices/top/losers", TTL.fast), () => yonepseTopStocks("top_loser")),
-    withFallback(bitnepalJson<Rec[]>("/prices/top/turnover", TTL.fast), () => yonepseTopStocks("top_turnover")),
-    withFallback(bitnepalJson<Rec[]>("/prices/top/trade", TTL.fast), () => yonepseTopStocks("top_trade")),
-    withFallback(bitnepalJson<Rec[]>("/prices/top/transaction", TTL.fast), () => yonepseTopStocks("top_transaction")),
+    withFallback(bitnepalJson<Rec[]>("/prices/top/gainers", ttl), () => yonepseTopStocks("top_gainer", ttl)),
+    withFallback(bitnepalJson<Rec[]>("/prices/top/losers", ttl), () => yonepseTopStocks("top_loser", ttl)),
+    withFallback(bitnepalJson<Rec[]>("/prices/top/turnover", ttl), () => yonepseTopStocks("top_turnover", ttl)),
+    withFallback(bitnepalJson<Rec[]>("/prices/top/trade", ttl), () => yonepseTopStocks("top_trade", ttl)),
+    withFallback(bitnepalJson<Rec[]>("/prices/top/transaction", ttl), () => yonepseTopStocks("top_transaction", ttl)),
   ]);
   return {
     gainers: movers(gainers.data ?? [], "percentageChange", "%").slice(0, 15),
@@ -326,7 +352,9 @@ interface DividendResponse {
 }
 
 export async function getDividends(): Promise<DividendRow[]> {
-  const { data } = await feedJson<DividendResponse>(`${YONEPSE_BASE}/data/dividend/history.json`, TTL.slow);
+  // Proposed dividends are published as a daily snapshot; do not refetch this
+  // historical dataset at the generic 30-minute market-data cadence.
+  const { data } = await feedJson<DividendResponse>(`${YONEPSE_BASE}/data/dividend/history.json`, TTL.daily);
   if (!data?.records?.length || !data.symbols?.length) return [];
   const { symbols, records } = data;
   return records.flatMap((row): DividendRow[] => {
@@ -667,7 +695,8 @@ export async function getIpoArchive(): Promise<{
   past: IpoArchiveRow[];
 }> {
   const [upcoming, past] = await Promise.all([
-    feedJson<Rec[]>(`${YONEPSE_BASE}/data/ipo/upcoming.json`, TTL.slow),
+    // Both IPO datasets are maintained by a daily scraper.
+    feedJson<Rec[]>(`${YONEPSE_BASE}/data/ipo/upcoming.json`, TTL.daily),
     feedJson<Rec[]>(`${YONEPSE_BASE}/data/ipo/old.json`, TTL.daily),
   ]);
   return {
@@ -1059,17 +1088,77 @@ export async function getScripDetail(symbol: string): Promise<ScripDetail> {
   return { overview, history: bars, intraday: points, dividend };
 }
 
+/** Readable title from a filing path: "…/Q3 report_123.pdf" → "Q3 report". */
+function documentName(path: string): string {
+  const last = path.split("/").pop() ?? path;
+  let decoded = last;
+  try {
+    decoded = decodeURIComponent(last);
+  } catch {
+    // keep the raw name when the path is not valid percent-encoding
+  }
+  return (
+    decoded
+      .replace(/\.pdf$/i, "")
+      .replace(/[_-]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim() || last
+  );
+}
+
+/**
+ * One report row from the YONEPSE feed, with every attached filing.
+ * Bulk callers pass `withDocuments: false` — the screener ships 7,786 rows and
+ * never renders filing lists, so only the first URL travels with it.
+ */
+function mapFinancialReport(rec: Rec, baseUrl: string | null, withDocuments = true): FinancialReport {
+  const documents: FinancialDoc[] = (Array.isArray(rec["documents"]) ? (rec["documents"] as unknown[]) : []).flatMap(
+    (raw) => {
+      const doc = raw as Rec;
+      const path = str(doc["path"]);
+      if (!path || !baseUrl) return [];
+      return [
+        {
+          name: documentName(path),
+          submittedDate: str(doc["submitted_date"]),
+          url: `${baseUrl}${encodeURIComponent(path)}`,
+        },
+      ];
+    },
+  );
+  const latest = documents[0] ?? null;
+  return {
+    type: str(rec["type"]) ?? "Report",
+    fy: str(rec["fy"]),
+    fyNepali: str(rec["fy_nepali"]),
+    quarter: str(rec["quarter"]),
+    pe: num(rec["pe"]) || null,
+    eps: num(rec["eps"]) || null,
+    paidUpCapital: num(rec["paid_up_capital"]) || null,
+    profit: num(rec["profit"]) || null,
+    netWorthPerShare: num(rec["net_worth_per_share"]) || null,
+    roe: null,
+    npl: null,
+    car: null,
+    operatingMargin: null,
+    submittedDate: latest?.submittedDate ?? null,
+    documentUrl: latest?.url ?? null,
+    documents: withDocuments ? documents : [],
+  };
+}
+
 /**
  * Structured financial history (EPS, P/E, profit, net worth, paid-up capital)
  * per reported period for one scrip, from the YONEPSE company financials feed.
- * Sorted newest-first by submission date. Reports without a document carry a
- * null URL; the rest link to the NEPSE source PDF.
+ * Sorted newest-first by submission date. Every attached filing is kept —
+ * NEPSE regularly uploads two or more PDFs for the same period.
  */
 export async function getScripFinancials(symbol: string): Promise<ScripFinancials | null> {
   const upper = symbol.toUpperCase();
   const [financials, metadata] = await Promise.all([
-    feedJson<Rec[]>(`${YONEPSE_BASE}/data/company/financials.json`, TTL.slow),
-    feedJson<Rec>(`${YONEPSE_BASE}/data/company/metadata.json`, TTL.slow),
+    // Financial reports change on filings, not on the live-market cadence.
+    feedJson<Rec[]>(`${YONEPSE_BASE}/data/company/financials.json`, TTL.daily),
+    feedJson<Rec>(`${YONEPSE_BASE}/data/company/metadata.json`, TTL.daily),
   ]);
 
   const baseUrl = str(metadata.data?.["document_base_url"]);
@@ -1077,30 +1166,7 @@ export async function getScripFinancials(symbol: string): Promise<ScripFinancial
   const rawReports = Array.isArray(row?.["reports"]) ? (row["reports"] as unknown[]) : [];
 
   const reports: FinancialReport[] = rawReports
-    .flatMap((raw): FinancialReport[] => {
-      const rec = raw as Rec;
-      const doc = Array.isArray(rec["documents"]) ? ((rec["documents"] as unknown[])[0] as Rec) : null;
-      const path = str(doc?.["path"]);
-      return [
-        {
-          type: str(rec["type"]) ?? "Report",
-          fy: str(rec["fy"]),
-          fyNepali: str(rec["fy_nepali"]),
-          quarter: str(rec["quarter"]),
-          pe: num(rec["pe"]) || null,
-          eps: num(rec["eps"]) || null,
-          paidUpCapital: num(rec["paid_up_capital"]) || null,
-          profit: num(rec["profit"]) || null,
-          netWorthPerShare: num(rec["net_worth_per_share"]) || null,
-          roe: null,
-          npl: null,
-          car: null,
-          operatingMargin: null,
-          submittedDate: str(doc?.["submitted_date"]),
-          documentUrl: path && baseUrl ? `${baseUrl}${encodeURIComponent(path)}` : null,
-        },
-      ];
-    })
+    .map((raw) => mapFinancialReport(raw as Rec, baseUrl))
     .sort((a, b) => (b.submittedDate ?? "").localeCompare(a.submittedDate ?? ""));
 
   if (reports.length === 0) return null;
@@ -1115,12 +1181,14 @@ export async function getScripFinancials(symbol: string): Promise<ScripFinancial
 /**
  * Fetch financials for ALL symbols at once from the cached financials.json.
  * Returns a map of symbol → FinancialReport[] (sorted by submitted date, newest first).
- * Much more efficient than calling getScripFinancials() per symbol.
+ * Much more efficient than calling getScripFinancials() per symbol. Filing
+ * lists are omitted here: this feeds the screener and compare pages, which
+ * only read the numbers.
  */
 export async function getAllFinancials(): Promise<Map<string, FinancialReport[]>> {
   const [financials, metadata] = await Promise.all([
-    feedJson<Rec[]>(`${YONEPSE_BASE}/data/company/financials.json`, TTL.slow),
-    feedJson<Rec>(`${YONEPSE_BASE}/data/company/metadata.json`, TTL.slow),
+    feedJson<Rec[]>(`${YONEPSE_BASE}/data/company/financials.json`, TTL.daily),
+    feedJson<Rec>(`${YONEPSE_BASE}/data/company/metadata.json`, TTL.daily),
   ]);
 
   const baseUrl = str(metadata.data?.["document_base_url"]);
@@ -1133,30 +1201,7 @@ export async function getAllFinancials(): Promise<Map<string, FinancialReport[]>
     const rawReports = Array.isArray(row?.["reports"]) ? (row["reports"] as unknown[]) : [];
 
     const reports: FinancialReport[] = rawReports
-      .flatMap((raw): FinancialReport[] => {
-        const rec = raw as Rec;
-        const doc = Array.isArray(rec["documents"]) ? ((rec["documents"] as unknown[])[0] as Rec) : null;
-        const path = str(doc?.["path"]);
-        return [
-          {
-            type: str(rec["type"]) ?? "Report",
-            fy: str(rec["fy"]),
-            fyNepali: str(rec["fy_nepali"]),
-            quarter: str(rec["quarter"]),
-            pe: num(rec["pe"]) || null,
-            eps: num(rec["eps"]) || null,
-            paidUpCapital: num(rec["paid_up_capital"]) || null,
-            profit: num(rec["profit"]) || null,
-            netWorthPerShare: num(rec["net_worth_per_share"]) || null,
-            roe: null,
-            npl: null,
-            car: null,
-            operatingMargin: null,
-            submittedDate: str(doc?.["submitted_date"]),
-            documentUrl: path && baseUrl ? `${baseUrl}${encodeURIComponent(path)}` : null,
-          },
-        ];
-      })
+      .map((raw) => mapFinancialReport(raw as Rec, baseUrl, false))
       .sort((a, b) => (b.submittedDate ?? "").localeCompare(a.submittedDate ?? ""));
 
     if (reports.length > 0) result.set(upper, reports);

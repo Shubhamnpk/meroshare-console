@@ -6,7 +6,7 @@ import { ChartIndicatorsPopover, ChartStyleSwitch } from "@/components/market/ch
 import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import {
-  screenerDataQuery,
+  screenerResearchQuery,
   marketSectorsQuery,
   marketSnapshotQuery,
   indexDailyQuery,
@@ -296,7 +296,6 @@ function SectorDetailPage() {
     theme === "light" ||
     (theme === "system" && typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: light)").matches);
 
-  const screenerQuery = useQuery(screenerDataQuery());
   const sectorsQuery = useQuery(marketSectorsQuery());
   const snapshotQuery = useQuery(marketSnapshotQuery());
 
@@ -308,9 +307,9 @@ function SectorDetailPage() {
   const [picked, setPicked] = useState<string | null>(null);
   const [hover, setHover] = useState<HoverInfo | null>(null);
 
-  const prices = screenerQuery.data?.prices ?? [];
+  const prices = snapshotQuery.data?.prices ?? [];
   const sectorIndices = sectorsQuery.data ?? [];
-  const marketPrices = snapshotQuery.data?.prices ?? prices;
+  const marketPrices = prices;
 
   const groups = useMemo(() => {
     const map = new Map<string, LivePrice[]>();
@@ -324,6 +323,7 @@ function SectorDetailPage() {
   }, [prices]);
 
   const resolved = useMemo(() => resolveSector(sectorName, groups, sectorIndices), [sectorName, groups, sectorIndices]);
+  const researchQuery = useQuery({ ...screenerResearchQuery(), enabled: Boolean(resolved) });
 
   const rangeDays = RANGES.find((r) => r.key === range)?.days ?? 365;
   const dailyQuery = useQuery(indexDailyQuery(resolved?.name ?? "", rangeDays, Boolean(resolved)));
@@ -432,9 +432,9 @@ function SectorDetailPage() {
 
   const fundamentals = useFundamentals(
     prices,
-    screenerQuery.data?.dividends ?? {},
-    screenerQuery.data?.financials ?? {},
-    screenerQuery.data?.faceValues ?? {},
+    researchQuery.data?.dividends ?? {},
+    researchQuery.data?.financials ?? {},
+    researchQuery.data?.faceValues ?? {},
   );
 
   const { sort, toggle } = useSort<ConstituentKey>(
@@ -482,9 +482,17 @@ function SectorDetailPage() {
     return sortBy(stats.items, getter, sort.dir);
   }, [stats, sort, fundamentals]);
 
-  if (screenerQuery.isLoading) return <LoadingBlock label="Loading sector" />;
-  if (screenerQuery.isError)
-    return <ErrorBlock error={screenerQuery.error} retry={() => void screenerQuery.refetch()} />;
+  if (snapshotQuery.isLoading || researchQuery.isLoading) return <LoadingBlock label="Loading sector" />;
+  if (snapshotQuery.isError || researchQuery.isError)
+    return (
+      <ErrorBlock
+        error={snapshotQuery.error ?? researchQuery.error}
+        retry={() => {
+          void snapshotQuery.refetch();
+          void researchQuery.refetch();
+        }}
+      />
+    );
   if (!resolved || !stats)
     return (
       <div className="space-y-5">

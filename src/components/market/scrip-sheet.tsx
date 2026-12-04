@@ -10,6 +10,7 @@ import {
   Building2,
   Calculator,
   ChartCandlestick,
+  ChevronDown,
   ChevronRight,
   ExternalLink,
   FileText,
@@ -328,10 +329,12 @@ function FinancialSummary({
   report,
   previous,
   holdings,
+  onViewDocument,
 }: {
   report: FinancialReport;
   previous: FinancialReport | null;
   holdings: number | null;
+  onViewDocument: (url: string, title: string) => void;
 }) {
   const estProfit = report.eps != null && holdings != null ? report.eps * holdings : null;
   return (
@@ -424,6 +427,33 @@ function FinancialSummary({
             </dd>
           </div>
         ) : null}
+        {report.documents.length > 0 ? (
+          <div className="col-span-2">
+            <dt className="text-xs text-muted-foreground">
+              {report.documents.length === 1 ? "Filing" : `Filings (${report.documents.length})`}
+            </dt>
+            <dd className="mt-1 space-y-1">
+              {report.documents.map((doc) => (
+                <button
+                  key={doc.url}
+                  type="button"
+                  onClick={() => onViewDocument(doc.url, `${report.type} · ${doc.name}`)}
+                  className="flex w-full items-center gap-2 rounded-lg border border-border/60 bg-surface px-2.5 py-1.5 text-left text-xs transition-colors hover:border-primary/40 hover:bg-primary/5"
+                >
+                  <FileText className="size-3.5 shrink-0 text-primary" />
+                  <span className="min-w-0 flex-1 truncate font-medium" title={doc.name}>
+                    {doc.name}
+                  </span>
+                  {doc.submittedDate ? (
+                    <span className="num shrink-0 text-[0.65rem] text-muted-foreground">
+                      {formatDate(doc.submittedDate)}
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+            </dd>
+          </div>
+        ) : null}
       </dl>
     </TooltipProvider>
   );
@@ -436,6 +466,7 @@ function ReportGroups({
   reports: FinancialReport[];
   onViewDocument: (url: string, title: string) => void;
 }) {
+  const [openDocs, setOpenDocs] = useState<string | null>(null);
   const groups = useMemo(() => {
     const byFy = new Map<string, FinancialReport[]>();
     for (const r of reports) {
@@ -524,50 +555,88 @@ function ReportGroups({
                   <ul className="space-y-1.5 px-1 pb-2">
                     {list.map((r, ri) => {
                       const prev = list[ri + 1] ?? groups[i + 1]?.[1]?.[0] ?? null;
+                      const docs = r.documents ?? [];
+                      const rowKey = `${r.type}-${r.quarter ?? r.fy ?? ri}`;
+                      const expanded = openDocs === rowKey;
                       return (
-                        <li
-                          key={`${r.type}-${r.quarter ?? r.fy ?? ri}`}
-                          className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-surface px-3 py-2 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <p className="font-semibold">
-                              {r.type}
-                              {r.quarter ? (
-                                <span className="num ml-1.5 font-normal text-muted-foreground">{r.quarter}</span>
-                              ) : null}
-                            </p>
-                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
-                              <span className="num">
-                                EPS {r.eps != null ? formatNpr(r.eps) : "-"}
-                                <MetricDelta current={r.eps} previous={prev?.eps ?? null} />
-                              </span>
-                              <span className="num">
-                                P/E {r.pe != null ? formatNpr(r.pe) : "-"}
-                                <MetricDelta current={r.pe} previous={prev?.pe ?? null} />
-                              </span>
-                              <span className="num">
-                                NWPS {r.netWorthPerShare != null ? formatNpr(r.netWorthPerShare) : "-"}
-                                <MetricDelta current={r.netWorthPerShare} previous={prev?.netWorthPerShare ?? null} />
-                              </span>
-                              <span className="num">
-                                Profit {r.profit != null ? formatNpr(r.profit, { compact: true }) : "-"}
-                                <MetricDelta current={r.profit} previous={prev?.profit ?? null} />
-                              </span>
+                        <li key={rowKey} className="rounded-xl border border-border/60 bg-surface text-xs">
+                          <div className="flex items-center justify-between gap-3 px-3 py-2">
+                            <div className="min-w-0">
+                              <p className="font-semibold">
+                                {r.type}
+                                {r.quarter ? (
+                                  <span className="num ml-1.5 font-normal text-muted-foreground">{r.quarter}</span>
+                                ) : null}
+                              </p>
+                              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
+                                <span className="num">
+                                  EPS {r.eps != null ? formatNpr(r.eps) : "-"}
+                                  <MetricDelta current={r.eps} previous={prev?.eps ?? null} />
+                                </span>
+                                <span className="num">
+                                  P/E {r.pe != null ? formatNpr(r.pe) : "-"}
+                                  <MetricDelta current={r.pe} previous={prev?.pe ?? null} />
+                                </span>
+                                <span className="num">
+                                  NWPS {r.netWorthPerShare != null ? formatNpr(r.netWorthPerShare) : "-"}
+                                  <MetricDelta current={r.netWorthPerShare} previous={prev?.netWorthPerShare ?? null} />
+                                </span>
+                                <span className="num">
+                                  Profit {r.profit != null ? formatNpr(r.profit, { compact: true }) : "-"}
+                                  <MetricDelta current={r.profit} previous={prev?.profit ?? null} />
+                                </span>
+                              </div>
                             </div>
+                            {docs.length === 0 ? null : docs.length === 1 ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onViewDocument(
+                                    docs[0]!.url,
+                                    `${r.type}${r.quarter ? ` ${r.quarter}` : ""} ${r.fy ?? ""}`.trim(),
+                                  )
+                                }
+                                className="shrink-0 rounded-lg border border-border/70 px-2 py-1 font-medium text-primary transition-colors hover:bg-primary/10"
+                                title={docs[0]!.name}
+                              >
+                                Report
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                aria-expanded={expanded}
+                                onClick={() => setOpenDocs(expanded ? null : rowKey)}
+                                className="flex shrink-0 items-center gap-1 rounded-lg border border-border/70 px-2 py-1 font-medium text-primary transition-colors hover:bg-primary/10"
+                                title={`${docs.length} filings attached`}
+                              >
+                                {docs.length} docs
+                                <ChevronDown
+                                  className={cn("size-3.5 transition-transform", expanded && "rotate-180")}
+                                  aria-hidden
+                                />
+                              </button>
+                            )}
                           </div>
-                          {r.documentUrl ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onViewDocument(
-                                  r.documentUrl!,
-                                  `${r.type}${r.quarter ? ` ${r.quarter}` : ""} ${r.fy ?? ""}`.trim(),
-                                )
-                              }
-                              className="shrink-0 rounded-lg border border-border/70 px-2 py-1 font-medium text-primary transition-colors hover:bg-primary/10"
-                            >
-                              Report
-                            </button>
+                          {docs.length > 1 && expanded ? (
+                            <ul className="space-y-1 border-t border-border/40 px-3 py-2">
+                              {docs.map((doc) => (
+                                <li key={doc.url} className="flex items-center justify-between gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => onViewDocument(doc.url, `${r.type} · ${doc.name}`)}
+                                    className="min-w-0 flex-1 truncate text-left font-medium text-primary hover:underline"
+                                    title={doc.name}
+                                  >
+                                    {doc.name}
+                                  </button>
+                                  {doc.submittedDate ? (
+                                    <span className="num shrink-0 text-[0.65rem] text-muted-foreground">
+                                      {formatDate(doc.submittedDate)}
+                                    </span>
+                                  ) : null}
+                                </li>
+                              ))}
+                            </ul>
                           ) : null}
                         </li>
                       );
@@ -1524,6 +1593,7 @@ export function ScripSheet({
                     report={financials.data.reports[0]!}
                     previous={financials.data.reports[1] ?? null}
                     holdings={holding ? holding.units : null}
+                    onViewDocument={(url, title) => openPreview(title, url)}
                   />
                 ) : (
                   <p className="mt-3 rounded-xl border border-border/60 bg-surface px-3 py-2.5 text-sm text-muted-foreground">

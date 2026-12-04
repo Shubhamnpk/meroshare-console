@@ -41,7 +41,7 @@ import {
   getScripFaceValues,
   getScripFinancials,
   getScripFullHistory,
-  getScreenerData,
+  getScreenerResearchData,
 } from "./nepse/market.functions";
 import {
   getEdisTransferActive,
@@ -114,6 +114,9 @@ import {
 import { getSipLandscape, getSipSimulation } from "./mutual-funds/sip.functions";
 import { isoDate } from "./format";
 
+const MF_CATALOG_STALE_TIME = 6 * 60 * 60_000;
+const MF_CATALOG_GC_TIME = 12 * 60 * 60_000;
+
 export const marketSnapshotQuery = () =>
   queryOptions({
     queryKey: ["market-snapshot"],
@@ -139,14 +142,16 @@ export const dividendsQuery = () =>
   queryOptions({
     queryKey: ["dividends"],
     queryFn: () => getProposedDividends(),
-    staleTime: 30 * 60_000,
+    staleTime: 6 * 60 * 60_000,
+    gcTime: 12 * 60 * 60_000,
   });
 
 export const ipoArchiveQuery = () =>
   queryOptions({
     queryKey: ["ipo-archive"],
     queryFn: () => getIpoArchiveList(),
-    staleTime: 30 * 60_000,
+    staleTime: 6 * 60 * 60_000,
+    gcTime: 12 * 60 * 60_000,
   });
 
 export const indexGraphQuery = (indexName: string) =>
@@ -177,7 +182,8 @@ export const scripFinancialsQuery = (symbol: string | null) =>
     queryKey: ["scrip-financials", symbol],
     queryFn: () => getScripFinancials({ data: { symbol: symbol ?? "" } }),
     enabled: Boolean(symbol),
-    staleTime: 30 * 60_000,
+    staleTime: 6 * 60 * 60_000,
+    gcTime: 12 * 60 * 60_000,
   });
 
 export const scripFullHistoryQuery = (symbol: string | null) =>
@@ -194,7 +200,8 @@ export const faceValuesQuery = (symbols: string[]) =>
     queryKey: ["face-values", JSON.stringify([...symbols].sort())],
     queryFn: () => getScripFaceValues({ data: { symbols } }),
     enabled: symbols.length > 0,
-    staleTime: 30 * 60_000,
+    staleTime: 6 * 60 * 60_000,
+    gcTime: 12 * 60 * 60_000,
   });
 
 export const exchangeMessagesQuery = (enabled = true) =>
@@ -230,7 +237,9 @@ export const enrichedPortfolioQuery = () =>
   queryOptions({
     queryKey: ["enriched-portfolio"],
     queryFn: () => getEnrichedPortfolio(),
-    staleTime: 30_000,
+    // Includes live prices; match the market snapshot freshness without
+    // reloading the user's CDSC holdings on every brief focus change.
+    staleTime: 60_000,
   });
 
 export const currentIssuesQuery = () =>
@@ -721,7 +730,9 @@ export const waccReportQuery = () =>
   queryOptions({
     queryKey: ["wacc-report"],
     queryFn: () => getWaccReport(),
-    staleTime: 60_000,
+    // WACC submissions invalidate this query explicitly.
+    staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000,
   });
 
 export const investmentSummaryQuery = () =>
@@ -744,15 +755,16 @@ export const applicableIssuesQuery = () =>
   queryOptions({
     queryKey: ["applicable-issues"],
     queryFn: () => getApplicableIssues(),
-    staleTime: 60_000,
-    refetchInterval: 120_000,
+    // This is a per-user CDSC list. Refresh when revisited/focused, not on a
+    // permanent two-minute loop; successful IPO actions invalidate it.
+    staleTime: 5 * 60_000,
   });
 
 export const applicationReportsQuery = () =>
   queryOptions({
     queryKey: ["application-reports"],
     queryFn: () => getApplicationReports(),
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   });
 
 export const oldApplicationReportsQuery = () =>
@@ -815,11 +827,12 @@ export const chartSeriesQuery = (symbol: string, range: ChartRange) =>
 // Screener queries
 // ---------------------------------------------------------------------------
 
-export const screenerDataQuery = () =>
+export const screenerResearchQuery = () =>
   queryOptions({
-    queryKey: ["screener-data"],
-    queryFn: () => getScreenerData(),
-    staleTime: 5 * 60_000,
+    queryKey: ["screener-research"],
+    queryFn: () => getScreenerResearchData(),
+    staleTime: 6 * 60 * 60_000,
+    gcTime: 12 * 60 * 60_000,
   });
 
 export const scripBarsQuery = (symbols: string[]) =>
@@ -838,14 +851,16 @@ export const mfManagersQuery = () =>
   queryOptions({
     queryKey: ["mf-managers"],
     queryFn: () => getMfManagerList(),
-    staleTime: 30 * 60_000,
+    staleTime: MF_CATALOG_STALE_TIME,
+    gcTime: MF_CATALOG_GC_TIME,
   });
 
 export const mfSchemesQuery = () =>
   queryOptions({
     queryKey: ["mf-schemes"],
     queryFn: () => getMfSchemeList(),
-    staleTime: 30 * 60_000,
+    staleTime: MF_CATALOG_STALE_TIME,
+    gcTime: MF_CATALOG_GC_TIME,
   });
 
 export const mfPerformanceQuery = (symbols?: string[]) =>
@@ -860,7 +875,9 @@ export const mfSchemeQuery = (symbol: string | null) =>
     queryKey: ["mf-scheme", symbol],
     queryFn: () => getMfSchemeDetail({ data: { symbol: symbol ?? "" } }),
     enabled: Boolean(symbol),
+    // Bundle includes market-linked performance and holding valuation data.
     staleTime: 30 * 60_000,
+    gcTime: 60 * 60_000,
   });
 
 /** Report card: every open-end fund run with the same SIP settings. */
@@ -890,21 +907,24 @@ export const mfPipelineQuery = () =>
   queryOptions({
     queryKey: ["mf-pipeline"],
     queryFn: () => getMfPipelineData(),
-    staleTime: 30 * 60_000,
+    staleTime: MF_CATALOG_STALE_TIME,
+    gcTime: MF_CATALOG_GC_TIME,
   });
 
 export const mfPipelineByTypeQuery = (type: MfPipelineType) =>
   queryOptions({
     queryKey: ["mf-pipeline", type],
     queryFn: () => getMfPipelineByType({ data: { type } }),
-    staleTime: 30 * 60_000,
+    staleTime: MF_CATALOG_STALE_TIME,
+    gcTime: MF_CATALOG_GC_TIME,
   });
 
 export const mfPipelineOverviewQuery = () =>
   queryOptions({
     queryKey: ["mf-pipeline-overview"],
     queryFn: () => getMfPipelineOverviewData(),
-    staleTime: 30 * 60_000,
+    staleTime: MF_CATALOG_STALE_TIME,
+    gcTime: MF_CATALOG_GC_TIME,
   });
 
 export const mfFeedHealthQuery = () =>
@@ -918,28 +938,32 @@ export const mfApprovalsQuery = () =>
   queryOptions({
     queryKey: ["mf-approvals"],
     queryFn: () => getMfApprovalList(),
-    staleTime: 30 * 60_000,
+    staleTime: MF_CATALOG_STALE_TIME,
+    gcTime: MF_CATALOG_GC_TIME,
   });
 
 export const mfDebenturesQuery = () =>
   queryOptions({
     queryKey: ["mf-debentures"],
     queryFn: () => getMfDebentureData(),
-    staleTime: 30 * 60_000,
+    staleTime: MF_CATALOG_STALE_TIME,
+    gcTime: MF_CATALOG_GC_TIME,
   });
 
 export const mfDebentureListQuery = () =>
   queryOptions({
     queryKey: ["mf-debenture-list"],
     queryFn: () => getMfDebentureListData(),
-    staleTime: 30 * 60_000,
+    staleTime: MF_CATALOG_STALE_TIME,
+    gcTime: MF_CATALOG_GC_TIME,
   });
 
 export const mfProductsQuery = () =>
   queryOptions({
     queryKey: ["mf-products"],
     queryFn: () => getMfProductCatalog(),
-    staleTime: 30 * 60_000,
+    staleTime: MF_CATALOG_STALE_TIME,
+    gcTime: MF_CATALOG_GC_TIME,
   });
 
 export const mfManagerFactsQuery = (slug: string | null) =>
@@ -947,7 +971,8 @@ export const mfManagerFactsQuery = (slug: string | null) =>
     queryKey: ["mf-manager-facts", slug],
     queryFn: () => getMfManagerFactSheet({ data: { slug: slug ?? "" } }),
     enabled: Boolean(slug),
-    staleTime: 30 * 60_000,
+    staleTime: MF_CATALOG_STALE_TIME,
+    gcTime: MF_CATALOG_GC_TIME,
   });
 
 export const mfManagerDetailQuery = (slug: string | null) =>
@@ -955,7 +980,8 @@ export const mfManagerDetailQuery = (slug: string | null) =>
     queryKey: ["mf-manager-detail", slug],
     queryFn: () => getMfManagerDetailData({ data: { slug: slug ?? "" } }),
     enabled: Boolean(slug),
-    staleTime: 30 * 60_000,
+    staleTime: MF_CATALOG_STALE_TIME,
+    gcTime: MF_CATALOG_GC_TIME,
   });
 
 export const mfManagerProductQuery = (slug: string | null) =>
@@ -963,7 +989,8 @@ export const mfManagerProductQuery = (slug: string | null) =>
     queryKey: ["mf-manager-product", slug],
     queryFn: () => getMfManagerProductData({ data: { slug: slug ?? "" } }),
     enabled: Boolean(slug),
-    staleTime: 30 * 60_000,
+    staleTime: MF_CATALOG_STALE_TIME,
+    gcTime: MF_CATALOG_GC_TIME,
   });
 
 export const mfManagerHoldingsQuery = (slug: string | null) =>
@@ -971,7 +998,8 @@ export const mfManagerHoldingsQuery = (slug: string | null) =>
     queryKey: ["mf-manager-holdings", slug],
     queryFn: () => getMfManagerHoldingsMap({ data: { slug: slug ?? "" } }),
     enabled: Boolean(slug),
-    staleTime: 30 * 60_000,
+    staleTime: 2 * 60 * 60_000,
+    gcTime: 6 * 60 * 60_000,
   });
 
 export const mfMarketHoldingsQuery = (enabled = true) =>
@@ -979,7 +1007,8 @@ export const mfMarketHoldingsQuery = (enabled = true) =>
     queryKey: ["mf-market-holdings"],
     queryFn: () => getMfMarketHoldingsMap(),
     enabled,
-    staleTime: 30 * 60_000,
+    staleTime: 2 * 60 * 60_000,
+    gcTime: 6 * 60 * 60_000,
   });
 
 export const brokerDirectoryQuery = () =>
@@ -1119,7 +1148,12 @@ export const worldQuoteQuery = (symbol: string | null, currency?: string) =>
     queryKey: ["world-quote", symbol, currency ?? ""],
     queryFn: () => getWorldQuote({ data: { symbol: symbol ?? "", currency } }),
     enabled: Boolean(symbol),
-    staleTime: 60_000,
+    staleTime: (query) => {
+      const quote = query.state.data;
+      if (!quote?.sessionStart || !quote.sessionEnd) return 60_000;
+      const now = Date.now() / 1000;
+      return now >= quote.sessionStart && now < quote.sessionEnd ? 60_000 : 15 * 60_000;
+    },
     retry: false,
   });
 

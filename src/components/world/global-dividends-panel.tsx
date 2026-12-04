@@ -119,7 +119,14 @@ export function GlobalDividendsPanel({
 }) {
   const rows = useMemo(() => dividendPayouts(txns), [txns]);
   const currencies = useMemo(() => [...new Set(rows.map((r) => r.currency))].sort(), [rows]);
-  const rates = useDisplayRates(currencies);
+  // Per-share figures can be quoted in a different currency than the cash
+  // total (T212 states the GBP cash but keeps the stock's native per-share),
+  // so ask for both sets — otherwise the per-share conversion has no rate.
+  const rateCurrencies = useMemo(
+    () => [...new Set([...currencies, ...rows.map((r) => r.perShareCurrency)])].filter(Boolean).sort(),
+    [currencies, rows],
+  );
+  const rates = useDisplayRates(rateCurrencies);
   const display = useDisplayCurrency();
   const ready = rates != null && currencies.every((c) => rates[c] != null);
   const [picked, setPicked] = useState<string>("all");
@@ -143,8 +150,11 @@ export function GlobalDividendsPanel({
   const showNative = !ready;
 
   /** One amount in the active currency — never a mix of £ and $ in one column. */
-  const amountLabel = (amount: number, ccy: string): string =>
-    showNative ? native(amount, ccy) : money(amount * (rates?.[ccy] ?? 0));
+  const amountLabel = (amount: number, ccy: string, maxDp = 2): string => {
+    const rate = rates?.[ccy];
+    // Missing rate = show the file's own figure, never a fake zero.
+    return showNative || rate == null ? native(amount, ccy, maxDp) : money(amount * rate, maxDp);
+  };
 
   /** Converted figure when FX is ready, else per-currency native joins. */
   const figure = (byCcy: Map<string, number>, converted: number): string => {
@@ -226,7 +236,7 @@ export function GlobalDividendsPanel({
         case "shares":
           return p.shares;
         case "perShare":
-          return p.perShare * (ready ? (rates?.[p.perShareCurrency] ?? 0) : 1);
+          return p.perShare * (rates?.[p.perShareCurrency] ?? 1);
         case "amount":
           return p.amount * (ready ? (rates?.[p.currency] ?? 0) : 1);
         default:
@@ -445,8 +455,8 @@ export function GlobalDividendsPanel({
                     </TableCell>
                     <TableCell className="num hidden text-right text-xs text-muted-foreground md:table-cell">
                       {p.perShare > 0 ? (
-                        !ready || p.perShareCurrency === display ? (
-                          <span className="inline-block px-1">{native(p.perShare, p.perShareCurrency)}</span>
+                        !ready || p.perShareCurrency === display || rates?.[p.perShareCurrency] == null ? (
+                          <span className="inline-block px-1">{native(p.perShare, p.perShareCurrency, 4)}</span>
                         ) : (
                           <button
                             type="button"
@@ -466,8 +476,8 @@ export function GlobalDividendsPanel({
                             )}
                           >
                             {perShareNative.has(p.id)
-                              ? native(p.perShare, p.perShareCurrency)
-                              : amountLabel(p.perShare, p.perShareCurrency)}
+                              ? native(p.perShare, p.perShareCurrency, 4)
+                              : amountLabel(p.perShare, p.perShareCurrency, 4)}
                           </button>
                         )
                       ) : (

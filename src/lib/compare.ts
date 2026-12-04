@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { screenerDataQuery } from "./queries";
+import { marketSnapshotQuery, screenerResearchQuery } from "./queries";
 import { computeLongTermScore, type LongTermScore } from "./nepse/screener";
 import { formatNpr, formatPercent } from "./format";
 import type { DividendRow, FinancialReport, LivePrice } from "./nepse/types";
@@ -104,16 +104,17 @@ export const COMPARE_METRICS: CompareMetric[] = [
 
 /** Screener-backed compare rows for any symbol list (empty symbols → no fetch). */
 export function useCompareRows(symbols: string[]): { rows: CompareRow[]; isLoading: boolean } {
-  const q = useQuery({ ...screenerDataQuery(), enabled: symbols.length > 0 });
+  const research = useQuery({ ...screenerResearchQuery(), enabled: symbols.length > 0 });
+  const market = useQuery({ ...marketSnapshotQuery(), enabled: symbols.length > 0 });
   const rows = useMemo(
     () =>
       buildCompareRows(symbols, {
-        prices: q.data?.prices ?? [],
-        dividends: q.data?.dividends ?? {},
-        faceValues: q.data?.faceValues ?? {},
-        financials: q.data?.financials ?? {},
+        prices: market.data?.prices ?? [],
+        dividends: research.data?.dividends ?? {},
+        faceValues: research.data?.faceValues ?? {},
+        financials: research.data?.financials ?? {},
       }),
-    [symbols, q.data],
+    [symbols, market.data, research.data],
   );
-  return { rows, isLoading: q.isLoading };
+  return { rows, isLoading: research.isLoading || market.isLoading };
 }

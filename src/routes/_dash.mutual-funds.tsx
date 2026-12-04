@@ -28,7 +28,7 @@ import {
   mfProductsQuery,
   mfSchemeQuery,
   mfSchemesQuery,
-  screenerDataQuery,
+  marketSnapshotQuery,
 } from "@/lib/queries";
 import { formatNumber, formatPercent } from "@/lib/format";
 import type { MfPerformance, MfPipelineType } from "@/lib/mutual-funds/types";
@@ -63,7 +63,7 @@ function MutualFundsPage() {
   const managersQ = useQuery(mfManagersQuery());
   const schemesQ = useQuery(mfSchemesQuery());
   const perfQ = useQuery(mfPerformanceQuery());
-  const screenerQ = useQuery(screenerDataQuery());
+  const marketQ = useQuery(marketSnapshotQuery());
   const [pipeType, setPipeType] = useState<MfPipelineType>("mfs");
   const pipelineQ = useQuery(mfPipelineByTypeQuery(pipeType));
   const pipeOverviewQ = useQuery(mfPipelineOverviewQuery());
@@ -90,9 +90,9 @@ function MutualFundsPage() {
   }, [perfQ.data]);
   const livePrices = useMemo(() => {
     const map = new Map<string, LivePrice>();
-    for (const p of screenerQ.data?.prices ?? []) map.set(p.symbol, p);
+    for (const p of marketQ.data?.prices ?? []) map.set(p.symbol, p);
     return map;
-  }, [screenerQ.data]);
+  }, [marketQ.data]);
   const products = useMemo(() => productsQ.data ?? {}, [productsQ.data]);
 
   const aggs = useMemo(
@@ -122,9 +122,9 @@ function MutualFundsPage() {
   const prodDetailQ = useQuery(mfManagerProductQuery(bundleManagerSlug));
   const stockNames = useMemo(() => {
     const map = new Map<string, string>();
-    for (const p of screenerQ.data?.prices ?? []) map.set(p.symbol, p.name);
+    for (const p of marketQ.data?.prices ?? []) map.set(p.symbol, p.name);
     return map;
-  }, [screenerQ.data]);
+  }, [marketQ.data]);
   const peers = useMemo<PeerRow[]>(() => {
     if (!bundle) return [];
     const type = bundle.scheme?.fundType ?? bundle.performance?.fundType ?? "close_end";

@@ -14,6 +14,7 @@ import { Route as DashRouteImport } from './routes/_dash'
 import { Route as ReleasesRouteImport } from './routes/releases'
 import { Route as DashActivityRouteImport } from './routes/_dash.activity'
 import { Route as DashAnalyticsRouteImport } from './routes/_dash.analytics'
+import { Route as DashAssistantRouteImport } from './routes/_dash.assistant'
 import { Route as DashBestSharesRouteImport } from './routes/_dash.best-shares'
 import { Route as DashBrokerRouteImport } from './routes/_dash.broker'
 import { Route as DashBrokersRouteImport } from './routes/_dash.brokers'
@@ -63,6 +64,11 @@ const DashActivityRoute = DashActivityRouteImport.update({
 const DashAnalyticsRoute = DashAnalyticsRouteImport.update({
   id: '/analytics',
   path: '/analytics',
+  getParentRoute: () => DashRoute,
+} as any)
+const DashAssistantRoute = DashAssistantRouteImport.update({
+  id: '/assistant',
+  path: '/assistant',
   getParentRoute: () => DashRoute,
 } as any)
 const DashBestSharesRoute = DashBestSharesRouteImport.update({
@@ -201,6 +207,7 @@ export interface FileRoutesByFullPath {
   '/releases': typeof ReleasesRoute
   '/activity': typeof DashActivityRoute
   '/analytics': typeof DashAnalyticsRoute
+  '/assistant': typeof DashAssistantRoute
   '/best-shares': typeof DashBestSharesRoute
   '/broker': typeof DashBrokerRoute
   '/brokers': typeof DashBrokersRoute
@@ -233,6 +240,7 @@ export interface FileRoutesByTo {
   '/releases': typeof ReleasesRoute
   '/activity': typeof DashActivityRoute
   '/analytics': typeof DashAnalyticsRoute
+  '/assistant': typeof DashAssistantRoute
   '/best-shares': typeof DashBestSharesRoute
   '/broker': typeof DashBrokerRoute
   '/brokers': typeof DashBrokersRoute
@@ -267,6 +275,7 @@ export interface FileRoutesById {
   '/releases': typeof ReleasesRoute
   '/_dash/activity': typeof DashActivityRoute
   '/_dash/analytics': typeof DashAnalyticsRoute
+  '/_dash/assistant': typeof DashAssistantRoute
   '/_dash/best-shares': typeof DashBestSharesRoute
   '/_dash/broker': typeof DashBrokerRoute
   '/_dash/brokers': typeof DashBrokersRoute
@@ -301,6 +310,7 @@ export interface FileRouteTypes {
     | '/releases'
     | '/activity'
     | '/analytics'
+    | '/assistant'
     | '/best-shares'
     | '/broker'
     | '/brokers'
@@ -333,6 +343,7 @@ export interface FileRouteTypes {
     | '/releases'
     | '/activity'
     | '/analytics'
+    | '/assistant'
     | '/best-shares'
     | '/broker'
     | '/brokers'
@@ -366,6 +377,7 @@ export interface FileRouteTypes {
     | '/releases'
     | '/_dash/activity'
     | '/_dash/analytics'
+    | '/_dash/assistant'
     | '/_dash/best-shares'
     | '/_dash/broker'
     | '/_dash/brokers'
@@ -436,6 +448,13 @@ declare module '@tanstack/react-router' {
       path: '/analytics'
       fullPath: '/analytics'
       preLoaderRoute: typeof DashAnalyticsRouteImport
+      parentRoute: typeof DashRoute
+    }
+    '/_dash/assistant': {
+      id: '/_dash/assistant'
+      path: '/assistant'
+      fullPath: '/assistant'
+      preLoaderRoute: typeof DashAssistantRouteImport
       parentRoute: typeof DashRoute
     }
     '/_dash/best-shares': {
@@ -626,6 +645,7 @@ declare module '@tanstack/react-router' {
 interface DashRouteChildren {
   DashActivityRoute: typeof DashActivityRoute
   DashAnalyticsRoute: typeof DashAnalyticsRoute
+  DashAssistantRoute: typeof DashAssistantRoute
   DashBestSharesRoute: typeof DashBestSharesRoute
   DashBrokerRoute: typeof DashBrokerRoute
   DashBrokersRoute: typeof DashBrokersRoute
@@ -656,6 +676,7 @@ interface DashRouteChildren {
 const DashRouteChildren: DashRouteChildren = {
   DashActivityRoute: DashActivityRoute,
   DashAnalyticsRoute: DashAnalyticsRoute,
+  DashAssistantRoute: DashAssistantRoute,
   DashBestSharesRoute: DashBestSharesRoute,
   DashBrokerRoute: DashBrokerRoute,
   DashBrokersRoute: DashBrokersRoute,

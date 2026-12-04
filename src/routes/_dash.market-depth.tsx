@@ -4,10 +4,11 @@ import { ArrowLeft, Globe, RefreshCw, RotateCcw, TriangleAlert } from "lucide-re
 import { Button } from "@/components/ui/button";
 import { useSettings } from "@/lib/settings";
 import { cn } from "@/lib/utils";
-import { screenerDataQuery, marketSectorsQuery, marketSnapshotQuery, indexGraphQuery } from "@/lib/queries";
+import { marketSectorsQuery, marketSnapshotQuery, indexGraphQuery } from "@/lib/queries";
 import { MarketOverview } from "@/components/tools/market-overview";
 import { ErrorBlock, LoadingBlock } from "@/components/states";
 import { canonicalLink, ogImage } from "@/lib/seo";
+import { isNepseScheduledSession, msUntilNextNepseOpen } from "@/lib/nepse/market-hours";
 
 export const Route = createFileRoute("/_dash/market-depth")({
   head: () => ({
@@ -34,20 +35,27 @@ export const Route = createFileRoute("/_dash/market-depth")({
 function MarketDepthPage() {
   const navigate = useNavigate();
   const { autoRefresh, refreshMinutes } = useSettings();
-  const interval = autoRefresh ? refreshMinutes * 60_000 : false;
-  const screenerQuery = useQuery({ ...screenerDataQuery(), refetchInterval: interval });
-  const sectorsQuery = useQuery({ ...marketSectorsQuery(), refetchInterval: interval });
-  const snapshotQuery = useQuery({ ...marketSnapshotQuery(), refetchInterval: interval });
-  const prices = screenerQuery.data?.prices ?? [];
+  const interval = autoRefresh ? Math.max(60_000, refreshMinutes * 60_000) : false;
+  const snapshotQuery = useQuery({
+    ...marketSnapshotQuery(),
+    refetchInterval: (query) => {
+      if (!autoRefresh) return false;
+      if (query.state.data?.status.isOpen) return interval;
+      return isNepseScheduledSession() ? 60_000 : msUntilNextNepseOpen();
+    },
+  });
+  const marketIsOpen = snapshotQuery.data?.status.isOpen === true;
+  const dataInterval = autoRefresh && marketIsOpen ? interval : false;
+  const sectorsQuery = useQuery({ ...marketSectorsQuery(), refetchInterval: dataInterval });
+  const prices = snapshotQuery.data?.prices ?? [];
   const indices = snapshotQuery.data?.indices ?? [];
   const sectorIndices = sectorsQuery.data ?? [];
 
-  const nepseGraph = useQuery({ ...indexGraphQuery("NEPSE"), refetchInterval: interval });
-  const sensitiveGraph = useQuery({ ...indexGraphQuery("SENSITIVE"), refetchInterval: interval });
-  const floatGraph = useQuery({ ...indexGraphQuery("FLOAT"), refetchInterval: interval });
+  const nepseGraph = useQuery({ ...indexGraphQuery("NEPSE"), refetchInterval: dataInterval });
+  const sensitiveGraph = useQuery({ ...indexGraphQuery("SENSITIVE"), refetchInterval: dataInterval });
+  const floatGraph = useQuery({ ...indexGraphQuery("FLOAT"), refetchInterval: dataInterval });
 
   const isFetching =
-    screenerQuery.isFetching ||
     sectorsQuery.isFetching ||
     snapshotQuery.isFetching ||
     nepseGraph.isFetching ||
@@ -55,7 +63,6 @@ function MarketDepthPage() {
     floatGraph.isFetching;
 
   const refreshAll = () => {
-    void screenerQuery.refetch();
     void sectorsQuery.refetch();
     void snapshotQuery.refetch();
     void nepseGraph.refetch();
@@ -121,10 +128,10 @@ function MarketDepthPage() {
         </div>
       </div>
 
-      {screenerQuery.isLoading ? (
+      {snapshotQuery.isLoading ? (
         <LoadingBlock label="Loading market depth" />
-      ) : screenerQuery.isError ? (
-        <ErrorBlock error={screenerQuery.error} retry={() => void screenerQuery.refetch()} />
+      ) : snapshotQuery.isError ? (
+        <ErrorBlock error={snapshotQuery.error} retry={() => void snapshotQuery.refetch()} />
       ) : (
         <>
           {(snapshotQuery.isError || sectorsQuery.isError) && (

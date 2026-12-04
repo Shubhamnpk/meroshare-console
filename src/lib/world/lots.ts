@@ -203,12 +203,25 @@ export interface FlowBucket {
   reinvestedNow: number;
 }
 
+/** One calendar month of cash movement, in the group's own currency. */
+export interface MonthlyFlow {
+  /** YYYY-MM */
+  month: string;
+  /** Money in: deposits, sale proceeds, dividends, cash interest. */
+  in: number;
+  /** Money out: buys and withdrawals. */
+  out: number;
+  /** Earned this month: sell gains, dividends and cash interest. */
+  earned: number;
+}
+
 const CASH_INTEREST_RE = /interest/i;
 const CASH_WITHDRAW_RE = /withdraw|sent to card/i;
 
 export function deriveAccountFlow(txns: GlobalTxn[]): {
   currencies: string[];
   byCurrency: Record<string, FlowBucket>;
+  monthly: Record<string, MonthlyFlow[]>;
 } {
   const num = (v: number) => (Number.isFinite(v) ? v : 0);
   const groups = new Map<string, GlobalTxn[]>();
@@ -220,8 +233,19 @@ export function deriveAccountFlow(txns: GlobalTxn[]): {
     groups.set(key, arr);
   }
   const byCurrency: Record<string, FlowBucket> = {};
+  const monthlyByCurrency: Record<string, MonthlyFlow[]> = {};
   for (const [key, rows] of groups) {
     const ordered = [...rows].sort((a, b) => a.date.localeCompare(b.date));
+    const monthly = new Map<string, MonthlyFlow>();
+    const monthOf = (iso: string): MonthlyFlow => {
+      const month = (iso || "").slice(0, 7) || "—";
+      let m = monthly.get(month);
+      if (!m) {
+        m = { month, in: 0, out: 0, earned: 0 };
+        monthly.set(month, m);
+      }
+      return m;
+    };
     let deposits = 0;
     let withdrawals = 0;
     let interest = 0;
@@ -248,6 +272,7 @@ export function deriveAccountFlow(txns: GlobalTxn[]): {
       if (t.side === "BUY") {
         const cost = num(t.costGbp ?? t.costNative);
         buys += cost;
+        monthOf(t.date).out += cost;
         const reuse = Math.min(cost, earnedAvail);
         reinvested += reuse;
         earnedAvail -= reuse;
@@ -270,6 +295,9 @@ export function deriveAccountFlow(txns: GlobalTxn[]): {
           const p = poolOf(t.symbol);
           if (p.qty > 0 && t.qty > 0) gain = Math.min(t.qty, p.qty) * (t.price - p.cost / p.qty);
         }
+        const month = monthOf(t.date);
+        month.in += proceeds;
+        month.earned += gain;
         outsideAvail += proceeds - gain;
         earnedAvail += gain;
         if (t.symbol.trim() !== "") {
@@ -285,21 +313,29 @@ export function deriveAccountFlow(txns: GlobalTxn[]): {
         const payout = num(t.costGbp ?? t.qty * t.price);
         dividends += payout;
         earnedAvail += payout;
+        const month = monthOf(t.date);
+        month.in += payout;
+        month.earned += payout;
       } else {
         const total = num(t.costGbp ?? 0);
         const text = `${t.notes ?? ""} ${t.name ?? ""}`;
         if (CASH_INTEREST_RE.test(text)) {
           interest += total;
           earnedAvail += total;
+          const month = monthOf(t.date);
+          month.in += total;
+          month.earned += total;
         } else if (total < 0 || CASH_WITHDRAW_RE.test(text)) {
           const out = Math.abs(total);
           withdrawals += out;
+          monthOf(t.date).out += out;
           const fromEarned = Math.min(out, earnedAvail);
           earnedAvail -= fromEarned;
           outsideAvail -= out - fromEarned;
         } else {
           deposits += total;
           outsideAvail += total;
+          monthOf(t.date).in += total;
         }
       }
     }
@@ -320,8 +356,9 @@ export function deriveAccountFlow(txns: GlobalTxn[]): {
       investedNow,
       reinvestedNow,
     };
+    monthlyByCurrency[key] = [...monthly.values()].sort((a, b) => a.month.localeCompare(b.month));
   }
-  return { currencies: [...groups.keys()], byCurrency };
+  return { currencies: [...groups.keys()], byCurrency, monthly: monthlyByCurrency };
 }
 
 /**

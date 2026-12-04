@@ -35,6 +35,13 @@ import { IpoDetailSheet, type IpoSheetEdit, type IpoSheetIssue } from "@/compone
 import { cn } from "@/lib/utils";
 import { ogImage, canonicalLink } from "@/lib/seo";
 import { IPO_AUDIENCE_TONE, ipoAudience, parseBsRange, statusGroup, upcomingMerged } from "@/lib/ipo/status";
+import {
+  MEROSHARE_ACTIVE_USERS,
+  TYPICAL_IPO_APPLICANTS,
+  allotmentOutlook,
+  formatChance,
+  formatOdds,
+} from "@/lib/ipo/allotment";
 
 export const Route = createFileRoute("/_dash/ipo")({
   validateSearch: (search: Record<string, unknown>): { tab?: string | undefined } => ({
@@ -101,6 +108,24 @@ function UpcomingSection({
   const archAudience = archRow
     ? ipoAudience({ company: archRow.company, reservedFor: archRow.reservedFor, fullText: archRow.fullText })
     : null;
+  const archPlan = archRow ? allotmentOutlook(archRow) : null;
+  const archChance = archPlan ? formatChance(archPlan.chance) : null;
+  const archOdds = archPlan ? formatOdds(archPlan.chance) : null;
+  const archFacts: [string, string][] = archRow
+    ? [
+        ["Units", archRow.units ? formatQty(toNumber(archRow.units)) : "TBA"],
+        ["Dates", archRow.dateRange ?? "TBA"],
+        ["Announced", archRow.announcementDate ?? "-"],
+      ]
+    : [];
+  if (archPlan) {
+    if (archPlan.kind === "mutual-fund") {
+      archFacts.push(["Allotment", `${formatQty(archPlan.perAllottee)} units each, pro-rata`]);
+    } else {
+      archFacts.push(["Allottees", `${formatQty(archPlan.allottees)} people`]);
+    }
+    if (archChance) archFacts.push(["Your chance", archChance]);
+  }
   return (
     <section className="space-y-2">
       <h2 className="font-display text-base font-semibold">
@@ -153,6 +178,8 @@ function UpcomingSection({
           const live = range ? today >= range.start.getTime() && today <= range.end.getTime() : null;
           const units = row.units ? toNumber(row.units) : 0;
           const audience = ipoAudience({ company: row.company, reservedFor: row.reservedFor, fullText: row.fullText });
+          const plan = allotmentOutlook(row);
+          const chance = plan ? formatChance(plan.chance) : null;
           return (
             <li
               key={`arch-${row.company}-${i}`}
@@ -188,6 +215,23 @@ function UpcomingSection({
                   {units > 0 ? `${formatQty(units)} units` : "Units TBA"}
                   {row.dateRange ? ` · ${row.dateRange}` : ""}
                 </p>
+                {plan ? (
+                  <p
+                    className="num mt-0.5 truncate text-xs text-muted-foreground"
+                    title={
+                      plan.kind === "mutual-fund"
+                        ? "Mutual fund NFO: 100 unit minimum, allotted pro-rata."
+                        : plan.kind === "reserved"
+                          ? "Reserved quota. Its applicant pool is separate, so no national chance is shown."
+                          : "Assumes about 12 L applicants. Fewer applicants means better odds."
+                    }
+                  >
+                    {plan.kind === "mutual-fund"
+                      ? `${formatQty(plan.perAllottee)} units each · pro-rata`
+                      : `${formatQty(plan.allottees, { compact: true })} allottees`}
+                    {chance ? ` · ${chance} chance` : ""}
+                  </p>
+                ) : null}
               </button>
             </li>
           );
@@ -224,17 +268,21 @@ function UpcomingSection({
                 </p>
               ) : null}
               <dl className="grid grid-cols-2 gap-2">
-                {[
-                  ["Units", archRow.units ?? "TBA"],
-                  ["Dates", archRow.dateRange ?? "TBA"],
-                  ["Announced", archRow.announcementDate ?? "—"],
-                ].map(([label, value]) => (
+                {archFacts.map(([label, value]) => (
                   <div key={label} className="rounded-xl border border-border/60 bg-surface px-3 py-2">
                     <dt className="text-[0.68rem] uppercase tracking-wide text-muted-foreground">{label}</dt>
                     <dd className="num mt-0.5 text-sm font-medium">{value}</dd>
                   </div>
                 ))}
               </dl>
+              {archPlan && archPlan.kind === "public" && archChance ? (
+                <p className="text-[0.68rem] leading-relaxed text-muted-foreground">
+                  {archOdds ? `About ${archOdds} applicants get 10 units each. ` : ""}
+                  Estimated from about {formatQty(TYPICAL_IPO_APPLICANTS, { compact: true })} applicants. If every
+                  active MeroShare user applied ({formatQty(MEROSHARE_ACTIVE_USERS, { compact: true })}), the floor
+                  would be {formatChance(archPlan.floorChance)}.
+                </p>
+              ) : null}
               {archRow.url ? (
                 <a
                   href={archRow.url}
@@ -248,6 +296,29 @@ function UpcomingSection({
               <p className="text-[0.68rem] leading-relaxed text-muted-foreground">
                 Sourced from public IPO announcements. Dates follow the Nepali calendar as published.
               </p>
+              <details className="rounded-xl border border-border/60 bg-surface px-3 py-2">
+                <summary className="cursor-pointer text-[0.68rem] font-semibold uppercase tracking-wide text-muted-foreground">
+                  How allotment works
+                </summary>
+                <ul className="mt-2 list-disc space-y-1 pl-4 text-[0.68rem] leading-relaxed text-muted-foreground">
+                  <li>
+                    Company IPOs allot a 10 unit minimum lot. If the issue is oversubscribed, CDSC draws lots and a
+                    winner gets 10 units. Applying for more units does not add tickets.
+                  </li>
+                  <li>
+                    Reserved quotas (local residents, Nepalis working abroad) have their own smaller pools and separate
+                    draws, so their odds differ from the general public.
+                  </li>
+                  <li>
+                    Mutual fund NFOs allot 100 unit lots pro-rata. Valid applicants usually get some units, so there is
+                    no lottery chance to show.
+                  </li>
+                  <li>
+                    One application per BOID. A wrong CRN or a failed bank block rejects the application before the
+                    draw.
+                  </li>
+                </ul>
+              </details>
             </div>
           ) : null}
         </DialogContent>

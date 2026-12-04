@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Globe } from "lucide-react";
-import { screenerDataQuery, marketSectorsQuery, marketSnapshotQuery, indexGraphQuery } from "@/lib/queries";
+import { marketSectorsQuery, marketSnapshotQuery, indexGraphQuery } from "@/lib/queries";
 import { MarketOverview } from "@/components/tools/market-overview";
-import { LoadingBlock } from "@/components/states";
+import { ErrorBlock, LoadingBlock } from "@/components/states";
 
 export const Route = createFileRoute("/_dash/sector-heatmap")({
   head: () => ({
@@ -21,10 +21,9 @@ export const Route = createFileRoute("/_dash/sector-heatmap")({
 });
 
 function MarketOverviewPage() {
-  const screenerQuery = useQuery(screenerDataQuery());
   const sectorsQuery = useQuery(marketSectorsQuery());
   const snapshotQuery = useQuery(marketSnapshotQuery());
-  const prices = screenerQuery.data?.prices ?? [];
+  const prices = snapshotQuery.data?.prices ?? [];
   const indices = snapshotQuery.data?.indices ?? [];
   const sectorIndices = sectorsQuery.data ?? [];
 
@@ -55,8 +54,10 @@ function MarketOverviewPage() {
         </div>
       </div>
 
-      {screenerQuery.isLoading ? (
+      {snapshotQuery.isLoading ? (
         <LoadingBlock />
+      ) : snapshotQuery.isError ? (
+        <ErrorBlock error={snapshotQuery.error} retry={() => void snapshotQuery.refetch()} />
       ) : (
         <MarketOverview
           prices={prices}

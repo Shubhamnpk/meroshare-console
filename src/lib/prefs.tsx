@@ -5,6 +5,7 @@ import { fetchServerWatchlist, pushWatchlist } from "@/lib/meroshare/watchlist.f
 import { setNumberFormatMode } from "@/lib/format";
 import type { ChartStyle, IndicatorConfig } from "@/components/market/terminal-chart";
 import type { BarAgg } from "@/lib/charts/aggregate";
+import { DEFAULT_ADVISOR_MODEL } from "@/lib/ai/models";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -83,6 +84,11 @@ export interface Prefs {
   edisBeta: boolean;
   /** Demo-mode IPO playground (Settings → Advanced, demo users only). */
   demoIpoEnabled: boolean;
+  // AI advisor (BYOK). The key is the user's own Google Gemini key and never
+  // leaves this browser except to Google itself.
+  aiAdvisor: boolean;
+  aiApiKey: string;
+  aiModel: string;
 }
 
 export interface PrefsApi extends Prefs {
@@ -109,6 +115,10 @@ export interface PrefsApi extends Prefs {
   // Beta features
   setEdisBeta: (on: boolean) => void;
   setDemoIpoEnabled: (on: boolean) => void;
+  // AI advisor
+  setAiAdvisor: (on: boolean) => void;
+  setAiApiKey: (key: string) => void;
+  setAiModel: (model: string) => void;
   // Modal helpers
   openPassword: () => void;
   closePassword: () => void;
@@ -157,6 +167,9 @@ export const DEFAULT_PREFS: Prefs = {
   watchlist: [],
   edisBeta: false,
   demoIpoEnabled: true,
+  aiAdvisor: false,
+  aiApiKey: "",
+  aiModel: DEFAULT_ADVISOR_MODEL,
 };
 
 function readJson<T>(key: string): T | null {
@@ -377,6 +390,9 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
       watchlist,
       edisBeta,
       demoIpoEnabled,
+      aiAdvisor,
+      aiApiKey,
+      aiModel,
     } = prefs;
     writeJson(STORAGE_KEY, {
       theme,
@@ -393,6 +409,9 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
       watchlist,
       edisBeta,
       demoIpoEnabled,
+      aiAdvisor,
+      aiApiKey,
+      aiModel,
     });
   }, [prefs]);
 
@@ -484,6 +503,9 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
       hasInWatchlist,
       setEdisBeta: (edisBeta) => setPrefs((s) => ({ ...s, edisBeta })),
       setDemoIpoEnabled: (demoIpoEnabled) => setPrefs((s) => ({ ...s, demoIpoEnabled })),
+      setAiAdvisor: (aiAdvisor) => setPrefs((s) => ({ ...s, aiAdvisor })),
+      setAiApiKey: (aiApiKey) => setPrefs((s) => ({ ...s, aiApiKey: aiApiKey.trim() })),
+      setAiModel: (aiModel) => setPrefs((s) => ({ ...s, aiModel })),
       openPassword: () => setPasswordOpen(true),
       closePassword: () => setPasswordOpen(false),
       openPin: () => setPinOpen(true),

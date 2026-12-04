@@ -108,7 +108,7 @@ function TransactionsPage() {
   const [selected, setSelected] = useState<string[]>([]);
   const [confirmBulk, setConfirmBulk] = useState(false);
   const globalTxns = useGlobalTxns();
-  const { sort: gSort, toggle: gToggle } = useSort<"date" | "type" | "symbol" | "qty" | "price" | "total">(
+  const { sort: gSort, toggle: gToggle } = useSort<"date" | "type" | "symbol" | "qty" | "price" | "total" | "fees">(
     { key: "date", dir: "desc" },
     {
       date: "text",
@@ -117,6 +117,7 @@ function TransactionsPage() {
       qty: "number",
       price: "number",
       total: "number",
+      fees: "number",
     },
   );
   const { sort, toggle } = useSort<"date" | "script" | "description" | "credit" | "debit" | "balance">(
@@ -239,12 +240,17 @@ function TransactionsPage() {
           return t.price;
         case "total":
           return t.costGbp ?? 0;
+        case "fees":
+          return t.feesGbp;
         default:
           return t.date;
       }
     };
     return sortBy([...rows], getter, gSort.dir);
   }, [globalTxns, gSearch, gSort]);
+
+  /** Every stated fee across the book — conversion, stamp duty, withholding. */
+  const totalFees = useMemo(() => globalTxns.reduce((sum, t) => sum + (t.feesGbp || 0), 0), [globalTxns]);
 
   const visibleIds = useMemo(() => gFiltered.map((t) => t.id), [gFiltered]);
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selected.includes(id));
@@ -509,6 +515,7 @@ function TransactionsPage() {
           <ChipRow wrap>
             <StatChip label="Records" value={String(globalTxns.length)} />
             <StatChip label="Symbols held" value={String(globalHoldings.length)} />
+            {totalFees > 0 ? <StatChip label="Fees paid" value={formatGbp(totalFees)} /> : null}
             {earnedChips?.map((chip) => (
               <StatChip
                 key={chip.label}
@@ -655,6 +662,13 @@ function TransactionsPage() {
                       onClick={() => gToggle("total")}
                       align="right"
                     />
+                    <SortableTh
+                      label="Fees"
+                      active={gSort.key === "fees"}
+                      dir={gSort.dir}
+                      onClick={() => gToggle("fees")}
+                      align="right"
+                    />
                     <TableHead className="w-20 pr-4">
                       <span className="sr-only">Row actions</span>
                     </TableHead>
@@ -700,6 +714,9 @@ function TransactionsPage() {
                       </TableCell>
                       <TableCell className="text-right font-medium">
                         <Money amount={formatGbp(t.costGbp)} />
+                      </TableCell>
+                      <TableCell className="num whitespace-nowrap text-right text-muted-foreground">
+                        {t.feesGbp > 0 ? formatGbp(t.feesGbp) : "—"}
                       </TableCell>
                       <TableCell className="pr-4">
                         <div className="flex items-center justify-end gap-1">

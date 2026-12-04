@@ -195,16 +195,22 @@ export const getNews = createServerFn({ method: "GET" }).handler(async (): Promi
 // Screener data – batch fetch everything needed for the Best Shares page
 // ---------------------------------------------------------------------------
 
-export interface ScreenerData {
-  prices: LivePrice[];
+export interface ScreenerResearchData {
   dividends: Record<string, DividendRow[]>;
   faceValues: Record<string, number>;
   financials: Record<string, FinancialReport[]>;
 }
 
-export const getScreenerData = createServerFn({ method: "GET" }).handler(async (): Promise<ScreenerData> => {
-  await requireAuth();
-  const [live, allDividends, allFinancials] = await Promise.all([getLivePrices(), getDividends(), getAllFinancials()]);
+const SCREENER_RESEARCH_TTL = 6 * 60 * 60_000;
+let screenerResearchCache: { value: ScreenerResearchData; expiresAt: number } | null = null;
+let screenerResearchPending: Promise<ScreenerResearchData> | null = null;
+
+async function loadScreenerResearchData(): Promise<ScreenerResearchData> {
+  const [live, allDividends, allFinancials] = await Promise.all([
+    getLivePrices(),
+    getDividends(),
+    getAllFinancials(),
+  ]);
 
   // Fetch face values for all symbols (batched, max 200 per call)
   const symbols = live.prices.map((p) => p.symbol);
@@ -233,12 +239,38 @@ export const getScreenerData = createServerFn({ method: "GET" }).handler(async (
   }
 
   return {
-    prices: live.prices,
     dividends: dividendsBySymbol,
     faceValues,
     financials,
   };
-});
+}
+
+export const getScreenerResearchData = createServerFn({ method: "GET" }).handler(
+  async (): Promise<ScreenerResearchData> => {
+    await requireAuth();
+    const now = Date.now();
+    if (screenerResearchCache && screenerResearchCache.expiresAt > now) return screenerResearchCache.value;
+    if (screenerResearchPending) return screenerResearchPending;
+
+    const pending = loadScreenerResearchData().then((value) => {
+      // Do not cache a temporary upstream outage as an empty research bundle.
+      if (
+        Object.keys(value.dividends).length &&
+        Object.keys(value.faceValues).length &&
+        Object.keys(value.financials).length
+      ) {
+        screenerResearchCache = { value, expiresAt: Date.now() + SCREENER_RESEARCH_TTL };
+      }
+      return value;
+    });
+    screenerResearchPending = pending;
+    try {
+      return await pending;
+    } finally {
+      if (screenerResearchPending === pending) screenerResearchPending = null;
+    }
+  },
+);
 
 /**
  * Fetch daily bars for a list of symbols (for RSI calculation).

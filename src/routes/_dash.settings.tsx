@@ -72,6 +72,7 @@ import {
   type PushState,
 } from "@/lib/notifications";
 import { sessionQuery, brokerConnectionsQuery, brokerVaultStatusQuery } from "@/lib/queries";
+import { ADVISOR_MODELS } from "@/lib/ai/models";
 import { getCapitals, login } from "@/lib/meroshare/auth.functions";
 import {
   listBrokerConnections,
@@ -581,6 +582,145 @@ function EdisBetaCard() {
           </p>
         </div>
         <Switch checked={edisBeta} onCheckedChange={setEdisBeta} aria-label="edis-beta" />
+      </div>
+    </Panel>
+  );
+}
+
+function AiAdvisorCard() {
+  const { aiAdvisor, setAiAdvisor, aiApiKey, setAiApiKey, aiModel, setAiModel } = useSettings();
+  const [draft, setDraft] = useState(aiApiKey);
+  const [reveal, setReveal] = useState(false);
+  const [busy, setBusy] = useState<"save" | "test" | null>(null);
+  const [status, setStatus] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    setDraft(aiApiKey);
+  }, [aiApiKey]);
+
+  const dirty = draft.trim() !== aiApiKey;
+
+  const saveKey = () => {
+    setAiApiKey(draft);
+    setStatus({ tone: "ok", text: "Key saved on this device." });
+  };
+
+  const testKey = async () => {
+    const key = draft.trim() || aiApiKey;
+    if (!key) {
+      setStatus({ tone: "error", text: "Paste a key first." });
+      return;
+    }
+    setBusy("test");
+    setStatus(null);
+    try {
+      const { verifyApiKey } = await import("@/lib/ai/gemini");
+      await verifyApiKey(key, aiModel);
+      setStatus({ tone: "ok", text: "Google answered. You're good to go." });
+    } catch (error) {
+      setStatus({ tone: "error", text: error instanceof Error ? error.message : "That key did not work." });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Panel padding="lg" shadow className="space-y-4">
+      <SectionHeader
+        icon={Sparkles}
+        title="Sarathi (सारथी) — AI advisor"
+        subtitle="Ask about your portfolio, risk, and technical analysis in plain language. Runs on your own Google Gemini key."
+        badge={aiAdvisor ? "Enabled" : "Beta"}
+      />
+
+      <div className="flex items-center justify-between gap-4 rounded-xl border border-border/60 bg-background p-4">
+        <div className="space-y-0.5">
+          <p className="text-sm font-semibold">Show Sarathi in the app</p>
+          <p className="text-xs text-muted-foreground">
+            Adds a dedicated AI companion for portfolio health, technical analysis (RSI, Moving Averages), dividends, and IPOs.
+          </p>
+        </div>
+        <Switch checked={aiAdvisor} onCheckedChange={setAiAdvisor} aria-label="ai-advisor" />
+      </div>
+
+      <div className="space-y-2 rounded-xl border border-border/60 bg-background p-4">
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="ai-key" className="text-sm font-semibold">
+            Gemini API key
+          </Label>
+          <a
+            href="https://aistudio.google.com/apikey"
+            target="_blank"
+            rel="noreferrer noopener"
+            className="inline-flex items-center gap-1 text-[0.7rem] font-medium text-primary hover:underline"
+          >
+            Get a free key
+            <ExternalLink className="size-3" aria-hidden />
+          </a>
+        </div>
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <Input
+              id="ai-key"
+              type={reveal ? "text" : "password"}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder="AIza…"
+              autoComplete="off"
+              spellCheck={false}
+              className="num pr-10 font-mono text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => setReveal((value) => !value)}
+              aria-label={reveal ? "Hide key" : "Show key"}
+              className="absolute inset-y-0 right-0 flex w-9 items-center justify-center text-muted-foreground hover:text-foreground"
+            >
+              {reveal ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+            </button>
+          </div>
+          <Button size="sm" variant="outline" onClick={saveKey} disabled={!dirty || busy !== null}>
+            Save
+          </Button>
+          <Button size="sm" onClick={() => void testKey()} disabled={busy !== null || (!draft.trim() && !aiApiKey)}>
+            {busy === "test" ? <RefreshCw className="size-3.5 animate-spin" aria-hidden /> : "Test"}
+          </Button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <Label htmlFor="ai-model" className="text-xs text-muted-foreground">
+            Model
+          </Label>
+          <select
+            id="ai-model"
+            value={aiModel}
+            onChange={(event) => setAiModel(event.target.value)}
+            className="h-8 rounded-lg border border-border/70 bg-background px-2 text-xs font-medium outline-none focus:border-primary/50"
+          >
+            {ADVISOR_MODELS.map((model) => (
+              <option key={model.id} value={model.id}>
+                {model.label} — {model.note}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {status ? (
+          <p
+            className={cn("flex items-center gap-1.5 text-xs", status.tone === "ok" ? "text-gain" : "text-destructive")}
+          >
+            {status.tone === "ok" ? <Check className="size-3.5" aria-hidden /> : <X className="size-3.5" aria-hidden />}
+            {status.text}
+          </p>
+        ) : null}
+
+        <div className="flex items-start gap-2 rounded-lg border border-border/60 bg-muted/30 p-2.5 text-[0.7rem] leading-relaxed text-muted-foreground">
+          <Shield className="mt-0.5 size-3.5 shrink-0 text-gain" aria-hidden />
+          <span>
+            The key stays in this browser and is sent straight to Google — never to this app&apos;s server. Free tier is
+            plenty for personal use. Clear the field and save to remove it.
+          </span>
+        </div>
       </div>
     </Panel>
   );
@@ -1637,6 +1777,8 @@ function SettingsPage() {
               {isDemo ? <DemoIpoCard /> : null}
               {/* EDIS beta (opt-in) */}
               <EdisBetaCard />
+              {/* AI advisor (BYOK, opt-in) */}
+              <AiAdvisorCard />
               {/* Manual cache clear */}
               <ClearCacheCard />
             </div>

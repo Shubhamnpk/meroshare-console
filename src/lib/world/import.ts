@@ -26,6 +26,8 @@ export interface GlobalTxn {
   costGbp: number | null;
   /** Stated fees in GBP (Trading 212 fee columns), informational. */
   feesGbp: number;
+  /** Stated fee split in GBP; absent on older imports and standard CSVs. */
+  feeParts?: { withholding: number; conversion: number; stamp: number } | null;
   /** Broker-stated result in GBP (Trading 212 sells), informational. */
   resultGbp: number | null;
   notes: string;
@@ -138,7 +140,18 @@ function parseTrading212(text: string): ImportResult {
     const currency = cell(9).toUpperCase();
     // Total is already in GBP and already includes the stated fees.
     const totalGbp = num(cell(13));
-    const feesGbp = num(cell(15)) + num(cell(17)) + num(cell(19));
+    const withHolding = num(cell(15));
+    const conversion = num(cell(17));
+    const stamp = num(cell(19));
+    // Keep the split so the UI can name each fee, not just the sum.
+    const feeParts = [withHolding, conversion, stamp].some((v) => Number.isFinite(v))
+      ? {
+          withholding: Number.isFinite(withHolding) ? withHolding : 0,
+          conversion: Number.isFinite(conversion) ? conversion : 0,
+          stamp: Number.isFinite(stamp) ? stamp : 0,
+        }
+      : null;
+    const feesGbp = feeParts ? feeParts.withholding + feeParts.conversion + feeParts.stamp : 0;
     if (T212_BUYS.has(action) || T212_SELLS.has(action)) {
       if (!symbol) {
         errors.push({ line: lineNo, message: `Missing ticker for ${cell(0)}` });
@@ -161,7 +174,8 @@ function parseTrading212(text: string): ImportResult {
         currency,
         costNative: qty * price,
         costGbp: Number.isFinite(totalGbp) ? totalGbp : null,
-        feesGbp: Number.isFinite(feesGbp) ? feesGbp : 0,
+        feesGbp,
+        feeParts,
         resultGbp: side === "SELL" && Number.isFinite(num(cell(11))) ? num(cell(11)) : null,
         notes: cell(5),
         source: "trading212",

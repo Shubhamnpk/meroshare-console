@@ -18,7 +18,7 @@ import { ErrorBlock, LoadingBlock } from "@/components/states";
 import { DeltaPill } from "@/components/stat-card";
 import { DividendSimulator } from "@/components/market/dividend-simulator";
 import { ScripSheet } from "@/components/market/scrip-sheet";
-import { enrichedPortfolioQuery, screenerDataQuery, scripBarsQuery } from "@/lib/queries";
+import { enrichedPortfolioQuery, marketSnapshotQuery, screenerResearchQuery, scripBarsQuery } from "@/lib/queries";
 import {
   computeLongTermScore,
   computeShortTermScore,
@@ -171,11 +171,12 @@ function BestSharesPage() {
   const [picked, setPicked] = useState<string | null>(null);
   const [simulatorStock, setSimulatorStock] = useState<string | null>(null);
 
-  const screenerQuery = useQuery(screenerDataQuery());
-  const prices = screenerQuery.data?.prices ?? [];
-  const dividends = screenerQuery.data?.dividends ?? {};
-  const faceValues = screenerQuery.data?.faceValues ?? {};
-  const financials = screenerQuery.data?.financials ?? {};
+  const researchQuery = useQuery(screenerResearchQuery());
+  const marketQuery = useQuery(marketSnapshotQuery());
+  const prices = marketQuery.data?.prices ?? [];
+  const dividends = researchQuery.data?.dividends ?? {};
+  const faceValues = researchQuery.data?.faceValues ?? {};
+  const financials = researchQuery.data?.financials ?? {};
 
   // Bars for top stocks (RSI computation)
   const topSymbols = useMemo(() => {
@@ -376,10 +377,16 @@ function BestSharesPage() {
         </button>
       </div>
 
-      {screenerQuery.isLoading ? (
+      {researchQuery.isLoading || marketQuery.isLoading ? (
         <LoadingBlock label="Loading market data" />
-      ) : screenerQuery.isError ? (
-        <ErrorBlock error={screenerQuery.error} retry={() => void screenerQuery.refetch()} />
+      ) : researchQuery.isError || marketQuery.isError ? (
+        <ErrorBlock
+          error={researchQuery.error ?? marketQuery.error}
+          retry={() => {
+            void researchQuery.refetch();
+            void marketQuery.refetch();
+          }}
+        />
       ) : (
         <>
           {/* What-if dividend simulator - shared logic with stock details, collapsed at top */}
