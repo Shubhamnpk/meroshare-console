@@ -53,6 +53,7 @@ meroshare-playwright2.mjs
 pnpm-workspace.yaml
 pnpm-lock.yaml
 docs/
+!docs/RELEASE_NOTES.md
 
 # TMS exploration scratch scripts (one-off probes, not part of the build)
 tms-tmp/
