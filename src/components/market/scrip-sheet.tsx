@@ -993,7 +993,7 @@ export function ScripSheet({
       const aliases = (matchedScheme.aliases ?? []).map((a) => a.trim().toUpperCase());
       const m = list.find((h) => {
         const hs = h.scrip?.trim().toUpperCase();
-        return hs === sym || aliases.includes(hs);
+        return hs === sym || (hs != null && aliases.includes(hs));
       });
       if (m) return m;
     }
@@ -1061,9 +1061,6 @@ export function ScripSheet({
     if (price && price.ltp > 0) return price.ltp;
     if (holding && holding.ltp > 0) return holding.ltp;
     if (navFromScheme != null && navFromScheme > 0) return navFromScheme;
-    if (detail.data?.overview?.lastTradedPrice && detail.data.overview.lastTradedPrice > 0) {
-      return detail.data.overview.lastTradedPrice;
-    }
     const hist = detail.data?.history;
     if (hist && hist.length > 0 && hist[hist.length - 1]!.close > 0) {
       return hist[hist.length - 1]!.close;

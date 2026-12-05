@@ -107,9 +107,20 @@ const AMOUNT_PRESETS = [1000, 2500, 5000, 10000, 25000];
 
 /** One distinct color per fund slot (up to 14). */
 const FUND_COLORS = [
-  "#6366f1", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6",
-  "#06b6d4", "#ec4899", "#84cc16", "#f97316", "#14b8a6",
-  "#a855f7", "#0ea5e9", "#d946ef", "#22c55e",
+  "#6366f1",
+  "#10b981",
+  "#f59e0b",
+  "#ef4444",
+  "#8b5cf6",
+  "#06b6d4",
+  "#ec4899",
+  "#84cc16",
+  "#f97316",
+  "#14b8a6",
+  "#a855f7",
+  "#0ea5e9",
+  "#d946ef",
+  "#22c55e",
 ] as const;
 
 const MONTHS = [
@@ -200,13 +211,15 @@ const AMC_PORTALS: Record<string, { name: string; url: string; portalName: strin
     name: "NIMB Ace Capital",
     url: "https://niblcapital.com/",
     portalName: "NIMB Ace Online SIP Portal",
-    guideNote: "Offers online SIP registration for NIBL Sahabhagita Fund with ConnectIPS and eSewa payment integration.",
+    guideNote:
+      "Offers online SIP registration for NIBL Sahabhagita Fund with ConnectIPS and eSewa payment integration.",
   },
   NIBSF: {
     name: "NIMB Ace Capital",
     url: "https://niblcapital.com/",
     portalName: "NIMB Ace Online SIP Portal",
-    guideNote: "Offers online SIP registration for NIBL Sahabhagita Fund with ConnectIPS and eSewa payment integration.",
+    guideNote:
+      "Offers online SIP registration for NIBL Sahabhagita Fund with ConnectIPS and eSewa payment integration.",
   },
   SSIS: {
     name: "Siddhartha Capital",
@@ -240,7 +253,8 @@ const AMC_PORTALS: Record<string, { name: string; url: string; portalName: strin
   },
 };
 
-function Verdict({ ok, text, title }: { ok: boolean; text: string; title?: string }) {  return (
+function Verdict({ ok, text, title }: { ok: boolean; text: string; title?: string }) {
+  return (
     <span
       title={title}
       className={cn(
@@ -316,7 +330,8 @@ function SipChart({
 }: {
   points: ChartPoint[];
   visibleSeries: { value: boolean; paid: boolean; rd: boolean; nepse: boolean };
-}) {  return (
+}) {
+  return (
     <div className="h-72 w-full sm:h-80">
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={points} margin={{ top: 12, right: 12, left: -4, bottom: 0 }}>
@@ -376,15 +391,7 @@ function SipChart({
           ) : null}
 
           {visibleSeries.rd ? (
-            <Line
-              type="monotone"
-              dataKey="rd"
-              name="rd"
-              stroke="#60a5fa"
-              strokeWidth={1.8}
-              dot={false}
-              connectNulls
-            />
+            <Line type="monotone" dataKey="rd" name="rd" stroke="#60a5fa" strokeWidth={1.8} dot={false} connectNulls />
           ) : null}
 
           {visibleSeries.nepse ? (
@@ -538,8 +545,10 @@ function IndicatorToggle({
   dashed?: boolean;
   active: boolean;
   onClick: () => void;
-}) {  return (
-    <button      type="button"
+}) {
+  return (
+    <button
+      type="button"
       onClick={onClick}
       className={cn(
         "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all select-none cursor-pointer",
@@ -602,7 +611,10 @@ function RankBadge({ position, ranked, since }: { position: number | null; ranke
 function BeatCell({ beats, ranked }: { beats: boolean | null; ranked: boolean }) {
   if (!ranked || beats == null) {
     return (
-      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title="Fund started after window opening">
+      <span
+        className="inline-flex items-center gap-1 text-xs text-muted-foreground"
+        title="Fund started after window opening"
+      >
         <Minus className="size-3.5" /> Launch NAV
       </span>
     );
@@ -630,17 +642,9 @@ function exportSipCsv(sim: SipSimulation, symbol: string) {
   const perInstallment = sim.paid / sim.installments;
   const rows = sim.buys.map((b, i) => {
     cumUnits += b.units;
-    return [
-      i + 1,
-      b.date,
-      perInstallment.toFixed(2),
-      b.nav.toFixed(2),
-      b.units.toFixed(2),
-      cumUnits.toFixed(2),
-    ];
+    return [i + 1, b.date, perInstallment.toFixed(2), b.nav.toFixed(2), b.units.toFixed(2), cumUnits.toFixed(2)];
   });
-  const csvContent =
-    "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
+  const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
   const encodedUri = encodeURI(csvContent);
   const link = document.createElement("a");
   link.setAttribute("href", encodedUri);
@@ -766,6 +770,7 @@ function SipPage() {
   // Fund deep-dive query for top holdings and facts
   const fundBundleQ = useQuery(mfSchemeQuery(activeFund?.symbol ?? null));
   const fundHoldings = useMemo(() => fundBundleQ.data?.holdings ?? [], [fundBundleQ.data]);
+  const fundValueTotal = useMemo(() => fundHoldings.reduce((sum, h) => sum + (h.marketValue ?? 0), 0), [fundHoldings]);
 
   // User holding in active fund
   const userOwnsActive = useMemo(() => {
@@ -795,7 +800,10 @@ function SipPage() {
     let list = [...rows];
     if (tableSearch.trim()) {
       const q = tableSearch.trim().toLowerCase();
-      list = list.filter((r) => r.symbol.toLowerCase().includes(q) || r.name.toLowerCase().includes(q) || r.manager.toLowerCase().includes(q));
+      list = list.filter(
+        (r) =>
+          r.symbol.toLowerCase().includes(q) || r.name.toLowerCase().includes(q) || r.manager.toLowerCase().includes(q),
+      );
     }
     if (tableFilter === "ranked_only") {
       list = list.filter((r) => r.ranked);
@@ -832,7 +840,8 @@ function SipPage() {
     ? Math.max(
         0,
         Math.round(
-          (new Date(`${totals.asOf ?? startMonth}T00:00:00`).getTime() - new Date(`${startMonth}-01T00:00:00`).getTime()) /
+          (new Date(`${totals.asOf ?? startMonth}T00:00:00`).getTime() -
+            new Date(`${startMonth}-01T00:00:00`).getTime()) /
             (30.4375 * 86_400_000),
         ),
       )
@@ -868,7 +877,8 @@ function SipPage() {
 
     let goalMonthlyNeeded = 0;
     if (monthlyRate > 0) {
-      goalMonthlyNeeded = goalTarget / (((Math.pow(1 + monthlyRate, totalMonths) - 1) / monthlyRate) * (1 + monthlyRate));
+      goalMonthlyNeeded =
+        goalTarget / (((Math.pow(1 + monthlyRate, totalMonths) - 1) / monthlyRate) * (1 + monthlyRate));
     }
 
     const delayYearsTotal = Math.max(1, calcYears - Math.round(delayMonths / 12));
@@ -942,7 +952,8 @@ function SipPage() {
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground sm:text-sm">
-            Evaluate real systematic investment compounding across Nepali mutual funds against Bank RD and NEPSE benchmarks.
+            Evaluate real systematic investment compounding across Nepali mutual funds against Bank RD and NEPSE
+            benchmarks.
           </p>
         </div>
 
@@ -1225,7 +1236,10 @@ function SipPage() {
                       <span className="font-display text-lg font-bold text-foreground">{sim.fund.symbol}</span>
                       <span className="text-sm font-medium text-muted-foreground">· {sim.fund.name}</span>
                       {userOwnsActive ? (
-                        <Badge variant="secondary" className="gap-1 text-[11px] bg-primary/10 text-primary border-primary/20">
+                        <Badge
+                          variant="secondary"
+                          className="gap-1 text-[11px] bg-primary/10 text-primary border-primary/20"
+                        >
                           <Sparkles className="size-3" /> In Your Portfolio
                         </Badge>
                       ) : null}
@@ -1406,7 +1420,9 @@ function SipPage() {
                   <div className="rounded-xl border border-border/70 bg-card/60 p-3.5 space-y-1">
                     <div className="flex items-center justify-between text-xs text-muted-foreground">
                       <span>Real Value (Inflation Adjusted)</span>
-                      <HelpCircle className="size-3.5" title="Purchasing power of today's corpus in start-year rupees" />
+                      <span title="Purchasing power of today's corpus in start-year rupees">
+                        <HelpCircle className="size-3.5" />
+                      </span>
                     </div>
                     <div className="font-display text-xl font-bold text-foreground">
                       {formatNpr(sim.inflation.realValue)}
@@ -1442,14 +1458,16 @@ function SipPage() {
                       Capital Gain Floor (NAV)
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      Cash dividend payouts (5%–15% of par) are distributed to accounts; total investor return is higher than NAV alone.
+                      Cash dividend payouts (5%–15% of par) are distributed to accounts; total investor return is higher
+                      than NAV alone.
                     </p>
                   </div>
                 </div>
 
                 {sim.startMoved ? (
                   <div className="rounded-lg bg-amber-500/10 border border-amber-500/30 p-2.5 text-xs text-amber-600 dark:text-amber-400">
-                    <strong>Note:</strong> {sim.fund.name} started publishing daily NAVs on {longDate(sim.firstInstallment)}. Its simulation begins on its inception date.
+                    <strong>Note:</strong> {sim.fund.name} started publishing daily NAVs on{" "}
+                    {longDate(sim.firstInstallment)}. Its simulation begins on its inception date.
                   </div>
                 ) : null}
               </Panel>
@@ -1474,8 +1492,8 @@ function SipPage() {
               ) : null}
             </div>
             <p className="text-xs text-muted-foreground">
-              Rankings recalculate live when you change the window above. Click any row to simulate in the chart.
-              Valued {longDate(totals?.asOf ?? null)}.
+              Rankings recalculate live when you change the window above. Click any row to simulate in the chart. Valued{" "}
+              {longDate(totals?.asOf ?? null)}.
             </p>
           </div>
 
@@ -1497,7 +1515,9 @@ function SipPage() {
                 onClick={() => setTableFilter("all")}
                 className={cn(
                   "px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer",
-                  tableFilter === "all" ? "bg-muted text-foreground font-semibold" : "text-muted-foreground hover:text-foreground",
+                  tableFilter === "all"
+                    ? "bg-muted text-foreground font-semibold"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 All ({rows.length})
@@ -1507,7 +1527,9 @@ function SipPage() {
                 onClick={() => setTableFilter("beat_nepse")}
                 className={cn(
                   "px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer",
-                  tableFilter === "beat_nepse" ? "bg-gain/15 text-gain font-semibold" : "text-muted-foreground hover:text-foreground",
+                  tableFilter === "beat_nepse"
+                    ? "bg-gain/15 text-gain font-semibold"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 Beat NEPSE ({totals?.beatCount ?? 0})
@@ -1517,7 +1539,9 @@ function SipPage() {
                 onClick={() => setTableFilter("beat_rd")}
                 className={cn(
                   "px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer",
-                  tableFilter === "beat_rd" ? "bg-primary/15 text-primary font-semibold" : "text-muted-foreground hover:text-foreground",
+                  tableFilter === "beat_rd"
+                    ? "bg-primary/15 text-primary font-semibold"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 Beat RD
@@ -1527,7 +1551,9 @@ function SipPage() {
                 onClick={() => setTableFilter("ranked_only")}
                 className={cn(
                   "px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer",
-                  tableFilter === "ranked_only" ? "bg-muted text-foreground font-semibold" : "text-muted-foreground hover:text-foreground",
+                  tableFilter === "ranked_only"
+                    ? "bg-muted text-foreground font-semibold"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 Full Window ({totals?.rankedCount ?? 0})
@@ -1553,101 +1579,139 @@ function SipPage() {
           <TableHeader className="bg-card shadow-[0_1px_0_0_var(--color-border)]">
             <TableRow className="border-b border-border/70 bg-muted/40 hover:bg-muted/40">
               <TableHead className="w-14 pl-4 text-center font-bold">Rank</TableHead>
-              <SortableTh label="Scheme" active={sort.key === "fund"} dir={sort.dir} onClick={() => toggle("fund")} kind="text" />
+              <SortableTh
+                label="Scheme"
+                active={sort.key === "fund"}
+                dir={sort.dir}
+                onClick={() => toggle("fund")}
+                kind="text"
+              />
               <TableHead className="text-right font-bold">Window</TableHead>
-              <SortableTh label="Corpus Value" active={sort.key === "value"} dir={sort.dir} onClick={() => toggle("value")} align="right" />
-              <SortableTh label="Net Profit" active={sort.key === "profit"} dir={sort.dir} onClick={() => toggle("profit")} align="right" />
-              <SortableTh label="Annual XIRR" active={sort.key === "xirr"} dir={sort.dir} onClick={() => toggle("xirr")} align="right" />
-              <SortableTh label="vs NEPSE" active={sort.key === "nepse"} dir={sort.dir} onClick={() => toggle("nepse")} align="right" />
-              <SortableTh label="Gain vs Bank RD" active={sort.key === "rd"} dir={sort.dir} onClick={() => toggle("rd")} align="right" />
+              <SortableTh
+                label="Corpus Value"
+                active={sort.key === "value"}
+                dir={sort.dir}
+                onClick={() => toggle("value")}
+                align="right"
+              />
+              <SortableTh
+                label="Net Profit"
+                active={sort.key === "profit"}
+                dir={sort.dir}
+                onClick={() => toggle("profit")}
+                align="right"
+              />
+              <SortableTh
+                label="Annual XIRR"
+                active={sort.key === "xirr"}
+                dir={sort.dir}
+                onClick={() => toggle("xirr")}
+                align="right"
+              />
+              <SortableTh
+                label="vs NEPSE"
+                active={sort.key === "nepse"}
+                dir={sort.dir}
+                onClick={() => toggle("nepse")}
+                align="right"
+              />
+              <SortableTh
+                label="Gain vs Bank RD"
+                active={sort.key === "rd"}
+                dir={sort.dir}
+                onClick={() => toggle("rd")}
+                align="right"
+              />
               <TableHead className="text-right pr-4 font-bold">Action</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody className="divide-y divide-border/60">
-              {filteredAndSortedRows.map((r) => {
-                const rdDelta = r.value - r.rdValue;
-                const isSelected = r.symbol === symbol;
-                const rankNum = rankedMap.get(r.symbol) ?? null;
+            {filteredAndSortedRows.map((r) => {
+              const rdDelta = r.value - r.rdValue;
+              const isSelected = r.symbol === symbol;
+              const rankNum = rankedMap.get(r.symbol) ?? null;
 
-                return (
-                  <TableRow
-                    key={r.symbol}
-                    tabIndex={0}
-                    onClick={() => handleSelectFund(r.symbol)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        handleSelectFund(r.symbol);
-                      }
-                    }}
-                    className={cn(
-                      "cursor-pointer transition-colors hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:outline-none",
-                      isSelected && "bg-primary/10 border-l-4 border-l-primary font-medium",
-                    )}
-                    aria-label={`Select ${r.symbol}`}
+              return (
+                <TableRow
+                  key={r.symbol}
+                  tabIndex={0}
+                  onClick={() => handleSelectFund(r.symbol)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      handleSelectFund(r.symbol);
+                    }
+                  }}
+                  className={cn(
+                    "cursor-pointer transition-colors hover:bg-accent/40 focus-visible:bg-accent/40 focus-visible:outline-none",
+                    isSelected && "bg-primary/10 border-l-4 border-l-primary font-medium",
+                  )}
+                  aria-label={`Select ${r.symbol}`}
+                >
+                  <TableCell className="pl-4 text-center">
+                    <RankBadge position={rankNum} ranked={r.ranked} since={r.since} />
+                  </TableCell>
+                  <TableCell className="px-4 py-3">
+                    <div className="flex flex-col">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-foreground text-sm">{r.symbol}</span>
+                        {isSelected ? <span className="size-2 rounded-full bg-primary animate-pulse" /> : null}
+                        {userHoldings.some((h) => h.scrip.toUpperCase() === r.symbol.toUpperCase()) ? (
+                          <Badge variant="outline" className="text-[10px] py-0 px-1.5 text-primary border-primary/30">
+                            Owned
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <span className="text-xs text-muted-foreground truncate max-w-64">{r.name}</span>
+                    </div>
+                  </TableCell>
+                  <TableCell className="num px-4 py-3 text-right text-xs text-muted-foreground">
+                    {r.installments} mos
+                    {!r.ranked ? <span className="block text-[10px]">from {monthLabel(r.since)}</span> : null}
+                  </TableCell>
+                  <TableCell className="num px-4 py-3 text-right font-bold text-foreground">
+                    {formatNpr(r.value)}
+                  </TableCell>
+                  <TableCell
+                    className={cn("num px-4 py-3 text-right font-medium", r.profit >= 0 ? "text-gain" : "text-loss")}
                   >
-                    <TableCell className="pl-4 text-center">
-                      <RankBadge position={rankNum} ranked={r.ranked} since={r.since} />
-                    </TableCell>
-                    <TableCell className="px-4 py-3">
-                      <div className="flex flex-col">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-bold text-foreground text-sm">{r.symbol}</span>
-                          {isSelected ? (
-                            <span className="size-2 rounded-full bg-primary animate-pulse" />
-                          ) : null}
-                          {userHoldings.some((h) => h.scrip.toUpperCase() === r.symbol.toUpperCase()) ? (
-                            <Badge variant="outline" className="text-[10px] py-0 px-1.5 text-primary border-primary/30">
-                              Owned
-                            </Badge>
-                          ) : null}
-                        </div>
-                        <span className="text-xs text-muted-foreground truncate max-w-64">{r.name}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="num px-4 py-3 text-right text-xs text-muted-foreground">
-                      {r.installments} mos
-                      {!r.ranked ? <span className="block text-[10px]">from {monthLabel(r.since)}</span> : null}
-                    </TableCell>
-                    <TableCell className="num px-4 py-3 text-right font-bold text-foreground">
-                      {formatNpr(r.value)}
-                    </TableCell>
-                    <TableCell className={cn("num px-4 py-3 text-right font-medium", r.profit >= 0 ? "text-gain" : "text-loss")}>
-                      {formatSignedNpr(r.profit)}
-                      <div className="text-[10px] text-muted-foreground font-normal">
-                        {formatPercent(r.totalReturnPct)}
-                      </div>
-                    </TableCell>
-                    <TableCell className="num px-4 py-3 text-right font-extrabold text-foreground text-sm">
-                      {r.xirr == null ? "-" : formatPercent(r.xirr)}
-                    </TableCell>
-                    <TableCell className="px-4 py-3 text-right">
-                      <BeatCell beats={r.beatsNepse} ranked={r.ranked} />
-                    </TableCell>
-                    <TableCell className={cn("num px-4 py-3 text-right font-medium", rdDelta >= 0 ? "text-gain" : "text-loss")}>
-                      {formatSignedNpr(rdDelta)}
-                    </TableCell>
-                    <TableCell className="px-4 py-3 pr-4 text-right">
-                      <Button
-                        size="sm"
-                        variant={isSelected ? "default" : "outline"}
-                        className="h-7 px-2.5 text-xs gap-1 cursor-pointer pointer-events-none sm:pointer-events-auto"
-                      >
-                        {isSelected ? "Simulating" : "Simulate"} <ChevronRight className="size-3" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-              {filteredAndSortedRows.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={9} className="px-4 py-8 text-center text-sm text-muted-foreground">
-                    No funds match the current filter or search criteria.
+                    {formatSignedNpr(r.profit)}
+                    <div className="text-[10px] text-muted-foreground font-normal">
+                      {formatPercent(r.totalReturnPct)}
+                    </div>
+                  </TableCell>
+                  <TableCell className="num px-4 py-3 text-right font-extrabold text-foreground text-sm">
+                    {r.xirr == null ? "-" : formatPercent(r.xirr)}
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-right">
+                    <BeatCell beats={r.beatsNepse} ranked={r.ranked} />
+                  </TableCell>
+                  <TableCell
+                    className={cn("num px-4 py-3 text-right font-medium", rdDelta >= 0 ? "text-gain" : "text-loss")}
+                  >
+                    {formatSignedNpr(rdDelta)}
+                  </TableCell>
+                  <TableCell className="px-4 py-3 pr-4 text-right">
+                    <Button
+                      size="sm"
+                      variant={isSelected ? "default" : "outline"}
+                      className="h-7 px-2.5 text-xs gap-1 cursor-pointer pointer-events-none sm:pointer-events-auto"
+                    >
+                      {isSelected ? "Simulating" : "Simulate"} <ChevronRight className="size-3" />
+                    </Button>
                   </TableCell>
                 </TableRow>
-              ) : null}
-            </TableBody>
-          </Table>
+              );
+            })}
+            {filteredAndSortedRows.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={9} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                  No funds match the current filter or search criteria.
+                </TableCell>
+              </TableRow>
+            ) : null}
+          </TableBody>
+        </Table>
       </Panel>
 
       {/* -------------------- SECTION 3: EXPANDABLE TOOLS & PLANNERS -------------------- */}
@@ -1690,7 +1754,9 @@ function SipPage() {
                     onClick={() => setCalcTab("compound")}
                     className={cn(
                       "px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer",
-                      calcTab === "compound" ? "bg-background text-foreground shadow-xs font-semibold" : "text-muted-foreground hover:text-foreground",
+                      calcTab === "compound"
+                        ? "bg-background text-foreground shadow-xs font-semibold"
+                        : "text-muted-foreground hover:text-foreground",
                     )}
                   >
                     Compounder
@@ -1700,7 +1766,9 @@ function SipPage() {
                     onClick={() => setCalcTab("stepup")}
                     className={cn(
                       "px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer",
-                      calcTab === "stepup" ? "bg-background text-foreground shadow-xs font-semibold" : "text-muted-foreground hover:text-foreground",
+                      calcTab === "stepup"
+                        ? "bg-background text-foreground shadow-xs font-semibold"
+                        : "text-muted-foreground hover:text-foreground",
                     )}
                   >
                     Step-Up SIP
@@ -1710,7 +1778,9 @@ function SipPage() {
                     onClick={() => setCalcTab("goal")}
                     className={cn(
                       "px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer",
-                      calcTab === "goal" ? "bg-background text-foreground shadow-xs font-semibold" : "text-muted-foreground hover:text-foreground",
+                      calcTab === "goal"
+                        ? "bg-background text-foreground shadow-xs font-semibold"
+                        : "text-muted-foreground hover:text-foreground",
                     )}
                   >
                     Goal Planner
@@ -1720,7 +1790,9 @@ function SipPage() {
                     onClick={() => setCalcTab("delay")}
                     className={cn(
                       "px-3 py-1.5 text-xs font-medium rounded-md transition-all cursor-pointer",
-                      calcTab === "delay" ? "bg-background text-foreground shadow-xs font-semibold" : "text-muted-foreground hover:text-foreground",
+                      calcTab === "delay"
+                        ? "bg-background text-foreground shadow-xs font-semibold"
+                        : "text-muted-foreground hover:text-foreground",
                     )}
                   >
                     Cost of Delay
@@ -1734,9 +1806,7 @@ function SipPage() {
                   <div className="space-y-2">
                     <div className="flex justify-between items-center text-xs">
                       <Label className="font-semibold">Monthly Investment</Label>
-                      <span className="font-bold text-primary font-display text-sm">
-                        रु {formatNumber(calcAmount)}
-                      </span>
+                      <span className="font-bold text-primary font-display text-sm">रु {formatNumber(calcAmount)}</span>
                     </div>
                     <Slider
                       min={500}
@@ -1902,7 +1972,8 @@ function SipPage() {
                         Required Monthly SIP
                       </h4>
                       <div className="font-display text-3xl font-extrabold text-primary sm:text-4xl">
-                        {formatNpr(compoundResult.goalMonthlyNeeded)} <span className="text-sm font-normal text-muted-foreground">/ month</span>
+                        {formatNpr(compoundResult.goalMonthlyNeeded)}{" "}
+                        <span className="text-sm font-normal text-muted-foreground">/ month</span>
                       </div>
                       <div className="rounded-lg bg-muted/40 p-3 space-y-1 text-xs">
                         <div className="flex justify-between">
@@ -1928,11 +1999,15 @@ function SipPage() {
                       <div className="grid grid-cols-2 gap-3 pt-2">
                         <div className="rounded-lg bg-gain/10 p-3">
                           <span className="text-xs text-gain">Starting Today</span>
-                          <div className="font-display text-base font-bold">{formatNpr(compoundResult.futureCorpus)}</div>
+                          <div className="font-display text-base font-bold">
+                            {formatNpr(compoundResult.futureCorpus)}
+                          </div>
                         </div>
                         <div className="rounded-lg bg-loss/10 p-3">
                           <span className="text-xs text-loss">Waiting {Math.round(delayMonths / 12)} Yrs</span>
-                          <div className="font-display text-base font-bold">{formatNpr(compoundResult.delayedCorpus)}</div>
+                          <div className="font-display text-base font-bold">
+                            {formatNpr(compoundResult.delayedCorpus)}
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -1962,13 +2037,33 @@ function SipPage() {
                 <div className="h-56 w-full sm:h-64">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={compoundResult.trajectory} margin={{ top: 8, right: 8, left: -4, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" strokeOpacity={0.7} vertical={false} />
-                      <XAxis dataKey="year" tickFormatter={(y) => `Yr ${y}`} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} tickLine={false} />
-                      <YAxis tickFormatter={axisRs} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={false} width={60} />
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        stroke="var(--border)"
+                        strokeOpacity={0.7}
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="year"
+                        tickFormatter={(y) => `Yr ${y}`}
+                        tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        tickFormatter={axisRs}
+                        tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                        tickLine={false}
+                        axisLine={false}
+                        width={60}
+                      />
                       <Tooltip
                         formatter={(val, name) => [
                           formatNpr(toNumber(val)),
-                          name === "invested" ? "Total Invested" : name === "corpus" ? "Standard SIP Value" : "Step-Up SIP Value",
+                          name === "invested"
+                            ? "Total Invested"
+                            : name === "corpus"
+                              ? "Standard SIP Value"
+                              : "Step-Up SIP Value",
                         ]}
                         labelFormatter={(yr) => `Year ${yr} of Investment`}
                         contentStyle={{
@@ -1978,7 +2073,13 @@ function SipPage() {
                           fontSize: "0.75rem",
                         }}
                       />
-                      <Bar dataKey="invested" name="invested" fill="var(--muted-foreground)" opacity={0.6} radius={[4, 4, 0, 0]} />
+                      <Bar
+                        dataKey="invested"
+                        name="invested"
+                        fill="var(--muted-foreground)"
+                        opacity={0.6}
+                        radius={[4, 4, 0, 0]}
+                      />
                       <Bar dataKey="corpus" name="corpus" fill="var(--primary)" radius={[4, 4, 0, 0]} />
                       {calcTab === "stepup" ? (
                         <Bar dataKey="stepUpCorpus" name="stepUpCorpus" fill="#10b981" radius={[4, 4, 0, 0]} />
@@ -2005,10 +2106,19 @@ function SipPage() {
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => copyXirrFormula(sim)}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 gap-1.5 text-xs"
+                      onClick={() => copyXirrFormula(sim)}
+                    >
                       <Copy className="size-3.5" /> Copy =XIRR() Formula
                     </Button>
-                    <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={() => exportSipCsv(sim, sim.fund.symbol)}>
+                    <Button
+                      size="sm"
+                      className="h-8 gap-1.5 text-xs"
+                      onClick={() => exportSipCsv(sim, sim.fund.symbol)}
+                    >
                       <Download className="size-3.5" /> Download CSV
                     </Button>
                   </div>
@@ -2018,12 +2128,22 @@ function SipPage() {
                   <Table className="min-w-[640px]">
                     <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_0_var(--color-border)]">
                       <TableRow className="bg-muted/40 hover:bg-muted/40 border-b border-border/70">
-                        <TableHead className="w-14 pl-4" scope="col">#</TableHead>
+                        <TableHead className="w-14 pl-4" scope="col">
+                          #
+                        </TableHead>
                         <TableHead scope="col">Installment Date</TableHead>
-                        <TableHead className="text-right" scope="col">Outflow (Paid)</TableHead>
-                        <TableHead className="text-right" scope="col">NAV</TableHead>
-                        <TableHead className="text-right" scope="col">Units Added</TableHead>
-                        <TableHead className="text-right pr-4" scope="col">Total Units Held</TableHead>
+                        <TableHead className="text-right" scope="col">
+                          Outflow (Paid)
+                        </TableHead>
+                        <TableHead className="text-right" scope="col">
+                          NAV
+                        </TableHead>
+                        <TableHead className="text-right" scope="col">
+                          Units Added
+                        </TableHead>
+                        <TableHead className="text-right pr-4" scope="col">
+                          Total Units Held
+                        </TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody className="divide-y divide-border/60">
@@ -2036,10 +2156,18 @@ function SipPage() {
                             <TableRow key={b.date} className="hover:bg-muted/40 transition-colors">
                               <TableCell className="w-14 pl-4 text-xs num text-muted-foreground">{i + 1}</TableCell>
                               <TableCell className="text-xs font-medium text-foreground">{longDate(b.date)}</TableCell>
-                              <TableCell className="num text-right text-xs font-medium">{formatNpr(perOutflow)}</TableCell>
-                              <TableCell className="num text-right text-xs font-medium">रु {b.nav.toFixed(2)}</TableCell>
-                              <TableCell className="num text-right text-xs font-semibold text-gain">+{b.units.toFixed(2)}</TableCell>
-                              <TableCell className="num text-right pr-4 text-xs font-bold text-foreground">{cumUnits.toFixed(2)}</TableCell>
+                              <TableCell className="num text-right text-xs font-medium">
+                                {formatNpr(perOutflow)}
+                              </TableCell>
+                              <TableCell className="num text-right text-xs font-medium">
+                                रु {b.nav.toFixed(2)}
+                              </TableCell>
+                              <TableCell className="num text-right text-xs font-semibold text-gain">
+                                +{b.units.toFixed(2)}
+                              </TableCell>
+                              <TableCell className="num text-right pr-4 text-xs font-bold text-foreground">
+                                {cumUnits.toFixed(2)}
+                              </TableCell>
                             </TableRow>
                           );
                         });
@@ -2051,7 +2179,9 @@ function SipPage() {
                         <TableCell className="text-xs font-semibold">Total ({sim.installments} Installments)</TableCell>
                         <TableCell className="num text-right text-xs font-semibold">{formatNpr(sim.paid)}</TableCell>
                         <TableCell className="num text-right text-xs font-semibold text-muted-foreground">-</TableCell>
-                        <TableCell className="num text-right text-xs font-semibold text-gain">+{sim.units.toFixed(2)}</TableCell>
+                        <TableCell className="num text-right text-xs font-semibold text-gain">
+                          +{sim.units.toFixed(2)}
+                        </TableCell>
                         <TableCell className="num text-right pr-4 text-xs font-bold">{sim.units.toFixed(2)}</TableCell>
                       </TableRow>
                     </TableFooter>
@@ -2063,11 +2193,16 @@ function SipPage() {
                     <FileSpreadsheet className="size-4 text-primary" /> Independent Spreadsheet Verification
                   </div>
                   <p className="text-muted-foreground">
-                    Verify this simulation independently: click <strong>"Copy =XIRR() Formula"</strong>, paste into Excel or Google Sheets, then enter:
+                    Verify this simulation independently: click <strong>"Copy =XIRR() Formula"</strong>, paste into
+                    Excel or Google Sheets, then enter:
                   </p>
                   <div className="rounded-md bg-background/80 border border-border/70 p-2 font-mono text-[11px] text-foreground flex justify-between items-center">
-                    <code>=XIRR(B2:B{sim.installments + 2}, A2:A{sim.installments + 2})</code>
-                    <span className="text-xs text-muted-foreground font-sans">Yields {formatPercent(sim.xirr ?? 0)}</span>
+                    <code>
+                      =XIRR(B2:B{sim.installments + 2}, A2:A{sim.installments + 2})
+                    </code>
+                    <span className="text-xs text-muted-foreground font-sans">
+                      Yields {formatPercent(sim.xirr ?? 0)}
+                    </span>
                   </div>
                 </div>
               </Panel>
@@ -2116,17 +2251,17 @@ function SipPage() {
                   </div>
 
                   {(() => {
-                    const portal = AMC_PORTALS[activeFund.symbol] ?? Object.values(AMC_PORTALS).find((p) =>
-                      activeFund.name.toLowerCase().includes(p.name.toLowerCase()),
-                    );
+                    const portal =
+                      AMC_PORTALS[activeFund.symbol] ??
+                      Object.values(AMC_PORTALS).find((p) =>
+                        activeFund.name.toLowerCase().includes(p.name.toLowerCase()),
+                      );
                     return portal ? (
                       <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 space-y-2 mt-4 text-xs">
                         <div className="flex items-center gap-1.5 font-semibold text-primary">
                           <ExternalLink className="size-3.5" /> Start SIP in {activeFund.symbol} Online
                         </div>
-                        <p className="text-muted-foreground text-[11px] leading-relaxed">
-                          {portal.guideNote}
-                        </p>
+                        <p className="text-muted-foreground text-[11px] leading-relaxed">{portal.guideNote}</p>
                         <a
                           href={portal.url}
                           target="_blank"
@@ -2156,11 +2291,19 @@ function SipPage() {
                       <Table className="min-w-[600px]">
                         <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_0_var(--color-border)]">
                           <TableRow className="bg-muted/40 hover:bg-muted/40 border-b border-border/70">
-                            <TableHead className="w-12 pl-4" scope="col">#</TableHead>
+                            <TableHead className="w-12 pl-4" scope="col">
+                              #
+                            </TableHead>
                             <TableHead scope="col">Scrip</TableHead>
-                            <TableHead className="text-right" scope="col">Shares Held</TableHead>
-                            <TableHead className="text-right" scope="col">Market Value</TableHead>
-                            <TableHead className="text-right pr-4" scope="col">Weight</TableHead>
+                            <TableHead className="text-right" scope="col">
+                              Shares Held
+                            </TableHead>
+                            <TableHead className="text-right" scope="col">
+                              Market Value
+                            </TableHead>
+                            <TableHead className="text-right pr-4" scope="col">
+                              Weight
+                            </TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody className="divide-y divide-border/60">
@@ -2168,12 +2311,21 @@ function SipPage() {
                             <TableRow key={h.stockSymbol} className="hover:bg-muted/40 transition-colors">
                               <TableCell className="w-12 pl-4 text-xs num text-muted-foreground">{i + 1}</TableCell>
                               <TableCell className="text-xs font-semibold text-foreground">
-                                <span className="font-semibold transition-colors hover:text-primary">{h.stockSymbol}</span>
+                                <span className="font-semibold transition-colors hover:text-primary">
+                                  {h.stockSymbol}
+                                </span>
                               </TableCell>
-                              <TableCell className="num text-right text-xs font-medium">{formatQty(h.units)}</TableCell>
-                              <TableCell className="num text-right text-xs font-medium">{formatNpr(h.value)}</TableCell>
+                              <TableCell className="num text-right text-xs font-medium">
+                                {formatQty(h.quantity ?? 0)}
+                              </TableCell>
+                              <TableCell className="num text-right text-xs font-medium">
+                                {formatNpr(h.marketValue ?? 0)}
+                              </TableCell>
                               <TableCell className="pr-4">
-                                <WeightBar pct={h.weight} barClass="bg-primary/70" />
+                                <WeightBar
+                                  pct={fundValueTotal > 0 ? ((h.marketValue ?? 0) / fundValueTotal) * 100 : 0}
+                                  barClass="bg-primary/70"
+                                />
                               </TableCell>
                             </TableRow>
                           ))}
@@ -2181,12 +2333,14 @@ function SipPage() {
                         <TableFooter>
                           <TableRow className="bg-muted/50 font-medium">
                             <TableCell className="w-12 pl-4 text-xs font-semibold text-muted-foreground" />
-                            <TableCell className="text-xs font-semibold">Total ({fundHoldings.length} Scrips)</TableCell>
-                            <TableCell className="num text-right text-xs font-semibold">
-                              {formatQty(fundHoldings.reduce((sum, h) => sum + h.units, 0))}
+                            <TableCell className="text-xs font-semibold">
+                              Total ({fundHoldings.length} Scrips)
                             </TableCell>
                             <TableCell className="num text-right text-xs font-semibold">
-                              {formatNpr(fundHoldings.reduce((sum, h) => sum + h.value, 0))}
+                              {formatQty(fundHoldings.reduce((sum, h) => sum + (h.quantity ?? 0), 0))}
+                            </TableCell>
+                            <TableCell className="num text-right text-xs font-semibold">
+                              {formatNpr(fundHoldings.reduce((sum, h) => sum + (h.marketValue ?? 0), 0))}
                             </TableCell>
                             <TableCell className="pr-4">
                               <WeightBar pct={100} barClass="bg-primary/70" />
@@ -2213,10 +2367,15 @@ function SipPage() {
                   <BookOpen className="size-4 text-primary" /> Rupee Cost Averaging in Nepal
                 </div>
                 <p>
-                  A Systematic Investment Plan (SIP) in open-ended mutual funds automates rupee-cost averaging. In a volatile market like NEPSE, investing a fixed amount each month automatically buys more units when prices fall and fewer units when prices rise, lowering your average cost per unit without timing the market.
+                  A Systematic Investment Plan (SIP) in open-ended mutual funds automates rupee-cost averaging. In a
+                  volatile market like NEPSE, investing a fixed amount each month automatically buys more units when
+                  prices fall and fewer units when prices rise, lowering your average cost per unit without timing the
+                  market.
                 </p>
                 <p>
-                  Unlike closed-end mutual funds which trade on NEPSE at market discounts or premiums, open-ended funds are bought and redeemed directly through the fund manager (AMC) at their daily published Net Asset Value (NAV).
+                  Unlike closed-end mutual funds which trade on NEPSE at market discounts or premiums, open-ended funds
+                  are bought and redeemed directly through the fund manager (AMC) at their daily published Net Asset
+                  Value (NAV).
                 </p>
               </Panel>
 
@@ -2226,13 +2385,16 @@ function SipPage() {
                 </div>
                 <ul className="space-y-1.5 list-disc pl-4 text-xs">
                   <li>
-                    <strong className="text-foreground">DP Charge:</strong> रु 5.00 is deducted by the depository per monthly installment.
+                    <strong className="text-foreground">DP Charge:</strong> रु 5.00 is deducted by the depository per
+                    monthly installment.
                   </li>
                   <li>
-                    <strong className="text-foreground">Payment Gateway:</strong> ConnectIPS or digital wallet fee of रु 4.52 per installment.
+                    <strong className="text-foreground">Payment Gateway:</strong> ConnectIPS or digital wallet fee of रु
+                    4.52 per installment.
                   </li>
                   <li>
-                    <strong className="text-foreground">Capital Gains Tax (CGT):</strong> 5% flat final withholding tax for resident individual investors upon redemption.
+                    <strong className="text-foreground">Capital Gains Tax (CGT):</strong> 5% flat final withholding tax
+                    for resident individual investors upon redemption.
                   </li>
                   <li>
                     <strong className="text-foreground">Dividend Tax:</strong> 5% source tax on cash distributions.
@@ -2249,19 +2411,22 @@ function SipPage() {
                 <div className="rounded-lg border border-border/60 bg-muted/20 p-2.5">
                   <span className="font-semibold text-foreground text-xs">NAV (Net Asset Value)</span>
                   <p className="mt-1 text-[11px]">
-                    The market value of all securities held by the fund minus liabilities, divided by total outstanding units.
+                    The market value of all securities held by the fund minus liabilities, divided by total outstanding
+                    units.
                   </p>
                 </div>
                 <div className="rounded-lg border border-border/60 bg-muted/20 p-2.5">
                   <span className="font-semibold text-foreground text-xs">XIRR (Extended Internal Rate of Return)</span>
                   <p className="mt-1 text-[11px]">
-                    The true annualized rate of return for a series of periodic cash flows, accounting for exact deposit dates.
+                    The true annualized rate of return for a series of periodic cash flows, accounting for exact deposit
+                    dates.
                   </p>
                 </div>
                 <div className="rounded-lg border border-border/60 bg-muted/20 p-2.5">
                   <span className="font-semibold text-foreground text-xs">Dividend Impact</span>
                   <p className="mt-1 text-[11px]">
-                    Cash payouts lower the daily NAV by the dividend amount on book closure; real investor returns exceed pure NAV growth.
+                    Cash payouts lower the daily NAV by the dividend amount on book closure; real investor returns
+                    exceed pure NAV growth.
                   </p>
                 </div>
               </div>

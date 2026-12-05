@@ -169,7 +169,8 @@ export function breakEvenPrice(
   if (opts?.isOpenEnd) return avgCost;
   let lo = avgCost;
   let hi = avgCost * 2 + 100;
-  const net = (p: number) => sellProceeds({ units, price: p, avgCost, holdingDays, isOpenEnd: opts?.isOpenEnd }).profit;
+  const net = (p: number) =>
+    sellProceeds({ units, price: p, avgCost, holdingDays, isOpenEnd: opts?.isOpenEnd ?? false }).profit;
   for (let i = 0; i < 60; i += 1) {
     const mid = (lo + hi) / 2;
     if (net(mid) >= 0) hi = mid;

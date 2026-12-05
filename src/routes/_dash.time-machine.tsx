@@ -523,6 +523,7 @@ function runBacktest(args: BacktestArgs): BacktestResult | null {
   });
 
   return {
+    symbol,
     held,
     invested,
     cashPile,
@@ -648,8 +649,8 @@ function TimeMachinePage() {
     for (const p of prices) {
       const sym = p.symbol.toUpperCase();
       seen.add(sym);
-      const isMf = /mutual fund/i.test(p.sector) || p.asset_type === "open_ended_mutual_fund";
-      const isOpen = p.asset_type === "open_ended_mutual_fund";
+      const isMf = /mutual fund/i.test(p.sector ?? "") || p.assetType === "open_ended_mutual_fund";
+      const isOpen = p.assetType === "open_ended_mutual_fund";
       list.push({
         symbol: sym,
         name: p.name,
@@ -773,7 +774,7 @@ function TimeMachinePage() {
         announcementDate: d.announcementDate,
         fiscalYear: d.fiscalYear,
       })),
-      liveLtp,
+      liveLtp: liveLtp ?? null,
       face,
     });
   }, [symbol, amount, freq, from, to, reinvest, fdRate, historyBars, divQ.data, liveLtp, face]);
@@ -817,7 +818,7 @@ function TimeMachinePage() {
           announcementDate: d.announcementDate,
           fiscalYear: d.fiscalYear,
         })),
-        liveLtp: curLtp,
+        liveLtp: curLtp ?? null,
         face: faceVal,
       });
 
@@ -1106,7 +1107,9 @@ Backtested with MeroShare Console 🇳🇵`;
                             </span>
                           )}
                         </div>
-                        <p title={p.name} className="block w-full truncate text-xs text-muted-foreground">{p.name}</p>
+                        <p title={p.name} className="block w-full truncate text-xs text-muted-foreground">
+                          {p.name}
+                        </p>
                       </div>
                     </div>
 
@@ -1401,7 +1404,7 @@ Backtested with MeroShare Console 🇳🇵`;
               </div>
               <div className="relative">
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground">
-                  रु 
+                  रु
                 </span>
                 <Input
                   id="tm-compare-amount"
@@ -2146,7 +2149,7 @@ Backtested with MeroShare Console 🇳🇵`;
             </div>
             <div className="relative">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground">
-                रु 
+                रु
               </span>
               <Input
                 id="tm-amount"

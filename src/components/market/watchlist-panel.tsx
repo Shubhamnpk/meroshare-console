@@ -55,7 +55,7 @@ export function WatchlistPanel({
     enabled: Boolean(brokerId) && open,
   });
   const brokerSymbols = useMemo(() => {
-    const templates = brokerWatchlists.data ?? [];
+    const templates = Array.isArray(brokerWatchlists.data) ? brokerWatchlists.data : [];
     return [...new Set(templates.flatMap((t) => t.symbols))];
   }, [brokerWatchlists.data]);
   const brokerSet = useMemo(() => new Set(brokerSymbols), [brokerSymbols]);
@@ -70,7 +70,7 @@ export function WatchlistPanel({
 
   const pushLocalToBroker = useMutation({
     mutationFn: async () => {
-      const templates = brokerWatchlists.data ?? [];
+      const templates = Array.isArray(brokerWatchlists.data) ? brokerWatchlists.data : [];
       const target = templates.find((t) => /default/i.test(t.name)) ?? templates[0];
       const template = target?.name ?? "Default";
       const merged = [...new Set([...(target?.symbols ?? []), ...prefsWatchlist.symbols].map((s) => s.toUpperCase()))];
@@ -227,49 +227,51 @@ export function WatchlistPanel({
           ) : (
             <ul className="space-y-2">
               {rows.map(({ symbol, price, global }) => {
-                const wq = price ? null : worldQuotes.get(symbol.toUpperCase()) ?? null;
+                const wq = price ? null : (worldQuotes.get(symbol.toUpperCase()) ?? null);
                 return (
-                <li
-                  key={symbol}
-                  className="flex items-center gap-2 rounded-xl border border-border/60 bg-surface px-3 py-2.5 transition-colors hover:border-primary/30 hover:bg-accent/5"
-                >
-                  <button type="button" onClick={() => onPick(symbol)} className="min-w-0 flex-1 text-left">
-                    <span className="flex items-baseline justify-between gap-2">
-                      <span className="truncate text-sm font-semibold">
-                        {symbol}
-                        {global ? (
-                          <span className="ml-1.5 rounded bg-info/10 px-1 py-0.5 align-middle text-[0.62rem] font-semibold text-info">
-                            Global
-                          </span>
+                  <li
+                    key={symbol}
+                    className="flex items-center gap-2 rounded-xl border border-border/60 bg-surface px-3 py-2.5 transition-colors hover:border-primary/30 hover:bg-accent/5"
+                  >
+                    <button type="button" onClick={() => onPick(symbol)} className="min-w-0 flex-1 text-left">
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span className="truncate text-sm font-semibold">
+                          {symbol}
+                          {global ? (
+                            <span className="ml-1.5 rounded bg-info/10 px-1 py-0.5 align-middle text-[0.62rem] font-semibold text-info">
+                              Global
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="num shrink-0 text-sm font-semibold">
+                          {price ? formatNpr(price.ltp) : wq ? native(wq.ltp, wq.currency ?? "") : "-"}
+                        </span>
+                      </span>
+                      <span className="mt-0.5 flex items-center justify-between gap-2">
+                        <span className="truncate text-xs text-muted-foreground">
+                          {price?.name ??
+                            wq?.name ??
+                            (global ? "Opens in the global terminal" : "Not in the live feed")}
+                        </span>
+                        {price ? (
+                          <DeltaPill value={price.percentChange}>{formatPercent(price.percentChange)}</DeltaPill>
+                        ) : wq ? (
+                          <DeltaPill value={wq.percentChange}>{formatPercent(wq.percentChange)}</DeltaPill>
                         ) : null}
                       </span>
-                      <span className="num shrink-0 text-sm font-semibold">
-                        {price ? formatNpr(price.ltp) : wq ? native(wq.ltp, wq.currency ?? "") : "-"}
-                      </span>
-                    </span>
-                    <span className="mt-0.5 flex items-center justify-between gap-2">
-                      <span className="truncate text-xs text-muted-foreground">
-                        {price?.name ?? wq?.name ?? (global ? "Opens in the global terminal" : "Not in the live feed")}
-                      </span>
-                      {price ? (
-                        <DeltaPill value={price.percentChange}>{formatPercent(price.percentChange)}</DeltaPill>
-                      ) : wq ? (
-                        <DeltaPill value={wq.percentChange}>{formatPercent(wq.percentChange)}</DeltaPill>
-                      ) : null}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${symbol}`}
-                    onClick={() => {
-                      watchlist.remove(symbol);
-                      toast.success("Removed from watchlist");
-                    }}
-                    className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
-                </li>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${symbol}`}
+                      onClick={() => {
+                        watchlist.remove(symbol);
+                        toast.success("Removed from watchlist");
+                      }}
+                      className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    >
+                      <Trash2 className="size-4" />
+                    </button>
+                  </li>
                 );
               })}
             </ul>

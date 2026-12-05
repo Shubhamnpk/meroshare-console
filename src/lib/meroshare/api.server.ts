@@ -276,7 +276,7 @@ export async function submitIpoApplication(auth: AuthContext, input: ApplyIpoInp
     shareCriteriaId: null,
     transactionPIN: input.transactionPIN,
   };
-  if (input.accountTypeId != null) payload.accountTypeId = input.accountTypeId;
+  if (input.accountTypeId != null) payload["accountTypeId"] = input.accountTypeId;
   return cdscRequest<JsonRecord>(CDSC_URLS.applyShare, {
     method: "POST",
     retry: false,
@@ -303,7 +303,7 @@ export async function editIpoApplication(
     shareCriteriaId: null,
     transactionPIN: input.transactionPIN,
   };
-  if (input.accountTypeId != null) payload.accountTypeId = input.accountTypeId;
+  if (input.accountTypeId != null) payload["accountTypeId"] = input.accountTypeId;
   return cdscRequest<JsonRecord>(CDSC_URLS.applyShare, {
     method: "PUT",
     retry: false,

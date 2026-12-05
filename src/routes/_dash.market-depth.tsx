@@ -150,8 +150,8 @@ function MarketDepthPage() {
               <button
                 type="button"
                 onClick={() => {
-                  if (snapshotQuery.isError) void snapshotQuery.refetch();
-                  if (sectorsQuery.isError) void sectorsQuery.refetch();
+                  void snapshotQuery.refetch();
+                  void sectorsQuery.refetch();
                 }}
                 className="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-amber-500/40 bg-surface px-2.5 py-1 font-semibold text-amber-500 transition-colors hover:bg-amber-500/10"
               >

@@ -81,12 +81,17 @@ async function fetchJson(url: string): Promise<unknown | null> {
   }
 }
 
-async function cachedJson<T>(key: string, url: string, ttlMs: number | ((data: T) => number)): Promise<{ data: T | null; hit: boolean }> {
+async function cachedJson<T>(
+  key: string,
+  url: string,
+  ttlMs: number | ((data: T) => number),
+): Promise<{ data: T | null; hit: boolean }> {
   const now = Date.now();
   const hit = cache.get(key);
   if (hit && hit.expires > now) return { data: hit.value as T, hit: true };
   const data = (await fetchJson(url)) as T | null;
-  if (data != null) cache.set(key, { value: data, expires: Date.now() + (typeof ttlMs === "function" ? ttlMs(data) : ttlMs) });
+  if (data != null)
+    cache.set(key, { value: data, expires: Date.now() + (typeof ttlMs === "function" ? ttlMs(data) : ttlMs) });
   return { data, hit: false };
 }
 
@@ -587,7 +592,7 @@ export function mergeGlobalHistory(
           symbol,
           units,
           close: last / (rate as number),
-          currency,
+          ...(currency ? { currency } : {}),
           value: itemVal,
           cost: itemCost,
         });

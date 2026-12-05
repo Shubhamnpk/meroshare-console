@@ -10,9 +10,10 @@ const MAX_BYTES = 25 * 1024 * 1024;
  * size cap and timeout; the original URL stays available for "open in new tab".
  */
 export const Route = createFileRoute("/api/pdf")({
+  // @ts-expect-error TanStack Start augments route options with server handlers at build time.
   server: {
     handlers: {
-      GET: async ({ request }) => {
+      GET: async ({ request }: { request: Request }) => {
         const target = new URL(request.url).searchParams.get("url") ?? "";
         let parsed: URL;
         try {

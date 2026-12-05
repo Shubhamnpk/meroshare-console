@@ -137,11 +137,15 @@ const applySchema = z.object({
 
 export const applyForIpo = createServerFn({ method: "POST" })
   .validator((input: unknown) => applySchema.parse(input))
-  .handler(async ({ data }): Promise<JsonRecord> => submitIpoApplication(await requireAuth(), data));
+  .handler(async ({ data }): Promise<JsonRecord> =>
+    submitIpoApplication(await requireAuth(), { ...data, accountTypeId: data.accountTypeId ?? null }),
+  );
 
 export const editIpoApply = createServerFn({ method: "POST" })
   .validator((input: unknown) => applySchema.extend({ applicantFormId: z.number().int().positive() }).parse(input))
-  .handler(async ({ data }): Promise<JsonRecord> => editIpoApplication(await requireAuth(), data));
+  .handler(async ({ data }): Promise<JsonRecord> =>
+    editIpoApplication(await requireAuth(), { ...data, accountTypeId: data.accountTypeId ?? null }),
+  );
 
 export const deleteIpoApply = createServerFn({ method: "POST" })
   .validator((input: unknown) =>

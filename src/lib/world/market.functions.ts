@@ -389,108 +389,112 @@ export const getGlobalDaySeries = createServerFn({ method: "POST" })
       })
       .parse(input),
   )
-  .handler(async ({ data }): Promise<{ points: import("./feed.server").GlobalHistoryPoint[]; failed: string[]; cost: number }> => {
-    await requireAuth();
-    const { toNpr } = await import("./fx");
-    const { worldIntraday } = await import("./feed.server");
-    const now = Math.floor(Date.now() / 1000);
-    const cutoff = now - 24 * 3600;
-    const failed: string[] = [];
-    let cost = 0;
-    const legs: {
-      symbol: string;
-      currency?: string;
-      times: number[];
-      closes: number[];
-      rate: number;
-      qty: number;
-      cost: number;
-    }[] = [];
-    await Promise.all(
-      data.holdings.map(async (h) => {
-        if (!(h.qty > 0)) return;
-        const base = normalizeWorldSymbol(h.symbol);
-        const rate = h.currency ? await toNpr(1, h.currency).catch(() => null) : null;
-        if (!base || !(rate != null && rate > 0)) {
-          failed.push(h.symbol);
-          return;
-        }
-        // Today's cost basis in NPR — the Profit/Total toggle's anchor.
-        const avgBuyNpr = await toNpr(h.avgPrice, h.currency).catch(() => null);
-        const legCost = avgBuyNpr != null ? h.qty * avgBuyNpr : 0;
-        cost += legCost;
-        const first = yahooSymbolFor(base, h.currency);
-        const candidates = [first, ...worldCandidates(base)].filter((c, i, arr) => arr.indexOf(c) === i);
-        let ticks: WorldTick[] = [];
-        for (const candidate of candidates) {
-          const r = await worldIntraday(candidate);
-          if (r.ticks.length > 0) {
-            ticks = r.ticks;
-            break;
+  .handler(
+    async ({
+      data,
+    }): Promise<{ points: import("./feed.server").GlobalHistoryPoint[]; failed: string[]; cost: number }> => {
+      await requireAuth();
+      const { toNpr } = await import("./fx");
+      const { worldIntraday } = await import("./feed.server");
+      const now = Math.floor(Date.now() / 1000);
+      const cutoff = now - 24 * 3600;
+      const failed: string[] = [];
+      let cost = 0;
+      const legs: {
+        symbol: string;
+        currency?: string;
+        times: number[];
+        closes: number[];
+        rate: number;
+        qty: number;
+        cost: number;
+      }[] = [];
+      await Promise.all(
+        data.holdings.map(async (h) => {
+          if (!(h.qty > 0)) return;
+          const base = normalizeWorldSymbol(h.symbol);
+          const rate = h.currency ? await toNpr(1, h.currency).catch(() => null) : null;
+          if (!base || !(rate != null && rate > 0)) {
+            failed.push(h.symbol);
+            return;
           }
-        }
-        // Pin the live quote on the tail if the market traded recently (within 2 hours)
-        const latestTick = ticks.length > 0 ? ticks[ticks.length - 1]!.t : 0;
-        try {
-          const quote = await worldQuote(candidates[0]!);
-          if (quote && quote.ltp > 0 && latestTick > 0 && now - latestTick < 2 * 3600 && latestTick < now - 60) {
-            ticks = [
-              ...ticks,
-              { t: now, close: quote.ltp, volume: 0, open: quote.ltp, high: quote.ltp, low: quote.ltp },
-            ];
+          // Today's cost basis in NPR — the Profit/Total toggle's anchor.
+          const avgBuyNpr = await toNpr(h.avgPrice, h.currency).catch(() => null);
+          const legCost = avgBuyNpr != null ? h.qty * avgBuyNpr : 0;
+          cost += legCost;
+          const first = yahooSymbolFor(base, h.currency);
+          const candidates = [first, ...worldCandidates(base)].filter((c, i, arr) => arr.indexOf(c) === i);
+          let ticks: WorldTick[] = [];
+          for (const candidate of candidates) {
+            const r = await worldIntraday(candidate);
+            if (r.ticks.length > 0) {
+              ticks = r.ticks;
+              break;
+            }
           }
-        } catch {
-          // quote failure just skips the live tail
+          // Pin the live quote on the tail if the market traded recently (within 2 hours)
+          const latestTick = ticks.length > 0 ? ticks[ticks.length - 1]!.t : 0;
+          try {
+            const quote = await worldQuote(candidates[0]!);
+            if (quote && quote.ltp > 0 && latestTick > 0 && now - latestTick < 2 * 3600 && latestTick < now - 60) {
+              ticks = [
+                ...ticks,
+                { t: now, close: quote.ltp, volume: 0, open: quote.ltp, high: quote.ltp, low: quote.ltp },
+              ];
+            }
+          } catch {
+            // quote failure just skips the live tail
+          }
+          // Anchor cutoff to the latest available tick's session so weekend/closed market sessions render
+          const effectiveLatest = ticks.length > 0 ? ticks[ticks.length - 1]!.t : 0;
+          const cutoff = effectiveLatest > 0 ? effectiveLatest - 24 * 3600 : now - 24 * 3600;
+          const inWindow = ticks.filter((tk) => tk.t >= cutoff);
+          if (inWindow.length === 0) {
+            failed.push(base);
+            return;
+          }
+          legs.push({
+            symbol: base,
+            currency: h.currency,
+            times: inWindow.map((tk) => tk.t),
+            closes: inWindow.map((tk) => tk.close * (rate as number)),
+            rate: rate as number,
+            qty: h.qty,
+            cost: legCost,
+          });
+        }),
+      );
+      const stamps = [...new Set(legs.flatMap((l) => l.times))].sort((a, b) => a - b);
+      const points = stamps.map((t) => {
+        let value = 0;
+        const breakdown: import("./feed.server").GlobalHistoryBreakdownItem[] = [];
+        for (const leg of legs) {
+          let last = 0;
+          for (let i = 0; i < leg.times.length; i += 1) {
+            if (leg.times[i]! <= t) last = leg.closes[i]!;
+            else break;
+          }
+          // Before a leg's first print, hold it flat at that first print.
+          if (last === 0 && leg.closes.length > 0) last = leg.closes[0]!;
+          const itemVal = leg.qty * last;
+          value += itemVal;
+          breakdown.push({
+            symbol: leg.symbol,
+            units: leg.qty,
+            close: leg.rate > 0 ? last / leg.rate : last,
+            ...(leg.currency ? { currency: leg.currency } : {}),
+            value: itemVal,
+            cost: leg.cost,
+          });
         }
-        // Anchor cutoff to the latest available tick's session so weekend/closed market sessions render
-        const effectiveLatest = ticks.length > 0 ? ticks[ticks.length - 1]!.t : 0;
-        const cutoff = effectiveLatest > 0 ? effectiveLatest - 24 * 3600 : now - 24 * 3600;
-        const inWindow = ticks.filter((tk) => tk.t >= cutoff);
-        if (inWindow.length === 0) {
-          failed.push(base);
-          return;
-        }
-        legs.push({
-          symbol: base,
-          currency: h.currency,
-          times: inWindow.map((tk) => tk.t),
-          closes: inWindow.map((tk) => tk.close * (rate as number)),
-          rate: rate as number,
-          qty: h.qty,
-          cost: legCost,
-        });
-      }),
-    );
-    const stamps = [...new Set(legs.flatMap((l) => l.times))].sort((a, b) => a - b);
-    const points = stamps.map((t) => {
-      let value = 0;
-      const breakdown: import("./feed.server").GlobalHistoryBreakdownItem[] = [];
-      for (const leg of legs) {
-        let last = 0;
-        for (let i = 0; i < leg.times.length; i += 1) {
-          if (leg.times[i]! <= t) last = leg.closes[i]!;
-          else break;
-        }
-        // Before a leg's first print, hold it flat at that first print.
-        if (last === 0 && leg.closes.length > 0) last = leg.closes[0]!;
-        const itemVal = leg.qty * last;
-        value += itemVal;
-        breakdown.push({
-          symbol: leg.symbol,
-          units: leg.qty,
-          close: leg.rate > 0 ? last / leg.rate : last,
-          currency: leg.currency,
-          value: itemVal,
-          cost: leg.cost,
-        });
+        return { time: t, value, cost, breakdown };
+      });
+      // Thin to ~300 points for the wire; shape survives, payload doesn't bloat.
+      const thin = points.length > 300 ? points.filter((_, i) => i % Math.ceil(points.length / 300) === 0) : points;
+      // The live edge always survives thinning.
+      if (thin.length > 0 && thin[thin.length - 1]!.time !== points[points.length - 1]!.time) {
+        thin.push(points[points.length - 1]!);
       }
-      return { time: t, value, cost, breakdown };
-    });
-    // Thin to ~300 points for the wire; shape survives, payload doesn't bloat.
-    const thin = points.length > 300 ? points.filter((_, i) => i % Math.ceil(points.length / 300) === 0) : points;
-    // The live edge always survives thinning.
-    if (thin.length > 0 && thin[thin.length - 1]!.time !== points[points.length - 1]!.time) {
-      thin.push(points[points.length - 1]!);
-    }
-    return { points: thin, failed, cost };
-  });
+      return { points: thin, failed, cost };
+    },
+  );
