@@ -12,13 +12,15 @@ type Block =
   | { kind: "p"; lines: string[] }
   | { kind: "h"; level: number; text: string }
   | { kind: "ul"; items: string[] }
-  | { kind: "ol"; items: string[] }
+  | { kind: "ol"; start: number; items: string[] }
   | { kind: "quote"; lines: string[] }
   | { kind: "code"; text: string }
+  | { kind: "hr" }
   | { kind: "table"; head: string[]; rows: string[][] };
 
-const ORDERED = /^\s*\d+[.)]\s+/;
+const ORDERED = /^\s*(\d+)[.)]\s+/;
 const BULLET = /^\s*[-*+]\s+/;
+const HR = /^\s*([-*_])\1{2,}\s*$/;
 const TABLE_DIVIDER = /^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/;
 
 function splitRow(line: string): string[] {
@@ -58,6 +60,12 @@ function parse(markdown: string): Block[] {
       continue;
     }
 
+    if (HR.test(line)) {
+      blocks.push({ kind: "hr" });
+      index += 1;
+      continue;
+    }
+
     if (/^\s*>\s?/.test(line)) {
       const quote: string[] = [];
       while (index < lines.length && /^\s*>\s?/.test(lines[index] ?? "")) {
@@ -91,13 +99,15 @@ function parse(markdown: string): Block[] {
       continue;
     }
 
-    if (ORDERED.test(line)) {
+    const orderedMatch = ORDERED.exec(line);
+    if (orderedMatch) {
+      const start = Math.max(1, Number(orderedMatch[1]) || 1);
       const items: string[] = [];
       while (index < lines.length && ORDERED.test(lines[index] ?? "")) {
         items.push((lines[index] ?? "").replace(ORDERED, "").trim());
         index += 1;
       }
-      blocks.push({ kind: "ol", items });
+      blocks.push({ kind: "ol", start, items });
       continue;
     }
 
@@ -107,6 +117,7 @@ function parse(markdown: string): Block[] {
       (lines[index] ?? "").trim() &&
       !BULLET.test(lines[index] ?? "") &&
       !ORDERED.test(lines[index] ?? "") &&
+      !HR.test(lines[index] ?? "") &&
       !/^#{1,4}\s/.test(lines[index] ?? "") &&
       !/^\s*>\s?/.test(lines[index] ?? "") &&
       !(lines[index] ?? "").trim().startsWith("```")
@@ -200,21 +211,29 @@ export function AdvisorMarkdown({ text }: { text: string }) {
             </blockquote>
           );
         }
+        if (block.kind === "hr") {
+          return <hr key={key} className="my-2 border-border/50" />;
+        }
         if (block.kind === "ul" || block.kind === "ol") {
-          const List = block.kind === "ul" ? "ul" : "ol";
+          if (block.kind === "ol") {
+            return (
+              <ol
+                key={key}
+                start={block.start}
+                className="ml-5 list-decimal space-y-1 marker:font-medium marker:text-primary/70"
+              >
+                {block.items.map((item, itemIndex) => (
+                  <li key={`${key}-${itemIndex}`}>{inline(item, `${key}-${itemIndex}`)}</li>
+                ))}
+              </ol>
+            );
+          }
           return (
-            <List
-              key={key}
-              className={
-                block.kind === "ul"
-                  ? "ml-4 list-disc space-y-1 marker:text-primary/60"
-                  : "ml-4 list-decimal space-y-1 marker:text-primary/60"
-              }
-            >
+            <ul key={key} className="ml-4 list-disc space-y-1 marker:text-primary/60">
               {block.items.map((item, itemIndex) => (
                 <li key={`${key}-${itemIndex}`}>{inline(item, `${key}-${itemIndex}`)}</li>
               ))}
-            </List>
+            </ul>
           );
         }
         if (block.kind === "table") {

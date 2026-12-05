@@ -326,6 +326,55 @@ function MetricDelta({ current, previous }: { current: number | null; previous: 
   );
 }
 
+/** "2025/2026" -> "FY25/26", "2081/082" -> "FY81/82". Other shapes are left alone. */
+function formatFyShort(fy?: string | null): string {
+  const value = (fy ?? "").trim();
+  if (!value) return "FY -";
+  const parts = value
+    .split(/[/-]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length === 2) {
+    const start = parts[0]!.slice(-2);
+    const end = parts[1]!.slice(-2);
+    if (start && end) return `FY${start}/${end}`;
+  }
+  const year = value.match(/\d{4}/)?.[0];
+  return year ? `FY${year.slice(2)}` : value;
+}
+
+/** "First Quarter" -> "1st Quarter", and so on. */
+function formatQuarter(quarter?: string | null): string {
+  if (!quarter) return "";
+  return quarter
+    .replace(/\bFirst\b/i, "1st")
+    .replace(/\bSecond\b/i, "2nd")
+    .replace(/\bThird\b/i, "3rd")
+    .replace(/\bFourth\b/i, "4th");
+}
+
+function MetricCell({
+  label,
+  value,
+  current,
+  previous,
+}: {
+  label: string;
+  value: string;
+  current: number | null;
+  previous: number | null;
+}) {
+  return (
+    <div className="min-w-0">
+      <span className="block text-[0.6rem] font-medium uppercase tracking-wider text-muted-foreground">{label}</span>
+      <span className="num block truncate text-xs font-medium">
+        {value}
+        <MetricDelta current={current} previous={previous} />
+      </span>
+    </div>
+  );
+}
+
 /**
  * One entry point for a report's PDFs.
  * A single document opens straight into the viewer; several open a picker.
@@ -416,15 +465,15 @@ function FinancialSummary({
         <div>
           <dt className="text-xs text-muted-foreground">Period</dt>
           <dd className="num font-medium">
-            {report.quarter ? `${report.quarter} · ` : ""}
-            {report.fy ?? "-"}
+            {report.quarter ? `${formatQuarter(report.quarter)} · ` : ""}
+            {formatFyShort(report.fy)}
             {report.fyNepali ? (
               <span className="ml-1 font-normal text-muted-foreground">({report.fyNepali})</span>
             ) : null}
             {previous ? (
               <span className="ml-2 font-normal text-muted-foreground">
-                vs {previous.quarter ? `${previous.quarter} · ` : ""}
-                {previous.fy ?? "-"}
+                vs {previous.quarter ? `${formatQuarter(previous.quarter)} · ` : ""}
+                {formatFyShort(previous.fy)}
               </span>
             ) : null}
           </dd>
@@ -508,7 +557,7 @@ function FinancialSummary({
             <dd className="mt-1">
               <FilingButton
                 documents={report.documents}
-                title={`${report.type}${report.quarter ? ` ${report.quarter}` : ""} ${report.fy ?? ""}`.trim()}
+                title={`${report.type}${report.quarter ? ` ${formatQuarter(report.quarter)}` : ""} ${report.fy ?? ""}`.trim()}
                 onSelect={onViewDocument}
                 variant="row"
               />
@@ -573,8 +622,13 @@ function ReportGroups({
             <AccordionItem key={fy} value={fy} className="rounded-xl border-border/60">
               <AccordionTrigger className="rounded-xl px-3 py-2.5 text-xs hover:no-underline [&[data-state=open]]:rounded-b-none">
                 <span className="flex w-full items-center justify-between gap-3 pr-1">
-                  <span className="font-display text-sm font-semibold">{fy}</span>
-                  <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+                  <span className="flex min-w-0 items-baseline gap-2">
+                    <span className="font-display text-sm font-semibold">{formatFyShort(fy)}</span>
+                    <span className="text-[0.65rem] font-normal text-muted-foreground">
+                      {list.length} {list.length === 1 ? "report" : "reports"}
+                    </span>
+                  </span>
+                  <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[0.7rem]">
                     {latest?.eps != null ? (
                       <span className="num">
                         EPS {formatNpr(latest.eps)}
@@ -589,7 +643,7 @@ function ReportGroups({
                       </span>
                     ) : null}
                     {latest?.profit != null ? (
-                      <span className="num">
+                      <span className="num hidden sm:inline">
                         Profit {formatNpr(latest.profit, { compact: true })}
                         {profitDiff != null ? (
                           <span
@@ -604,9 +658,6 @@ function ReportGroups({
                         ) : null}
                       </span>
                     ) : null}
-                    <span className="rounded-full bg-surface px-2 py-0.5 font-medium">
-                      {list.length} {list.length === 1 ? "report" : "reports"}
-                    </span>
                   </span>
                 </span>
               </AccordionTrigger>
@@ -616,42 +667,55 @@ function ReportGroups({
                     {list.map((r, ri) => {
                       const prev = list[ri + 1] ?? groups[i + 1]?.[1]?.[0] ?? null;
                       const docs = r.documents ?? [];
+                      const periodChip =
+                        formatQuarter(r.quarter) ||
+                        (r.type.toLowerCase().includes("annual") ? "Annual" : r.type.replace(/\s*report$/i, "").trim());
                       return (
                         <li
                           key={`${r.type}-${r.quarter ?? r.fy ?? ri}`}
-                          className="rounded-xl border border-border/60 bg-surface text-xs"
+                          className="rounded-xl border border-border/50 bg-surface/60 px-3 py-2.5"
                         >
-                          <div className="flex items-center justify-between gap-3 px-3 py-2">
-                            <div className="min-w-0">
-                              <p className="font-semibold">
-                                {r.type}
-                                {r.quarter ? (
-                                  <span className="num ml-1.5 font-normal text-muted-foreground">{r.quarter}</span>
-                                ) : null}
-                              </p>
-                              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
-                                <span className="num">
-                                  EPS {r.eps != null ? formatNpr(r.eps) : "-"}
-                                  <MetricDelta current={r.eps} previous={prev?.eps ?? null} />
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="num shrink-0 rounded-md bg-muted/60 px-1.5 py-0.5 text-[0.6rem] font-bold uppercase tracking-wide">
+                                {periodChip}
+                              </span>
+                              {r.quarter ? (
+                                <span className="truncate text-[0.7rem] font-medium text-muted-foreground">
+                                  {r.type}
                                 </span>
-                                <span className="num">
-                                  P/E {r.pe != null ? formatNpr(r.pe) : "-"}
-                                  <MetricDelta current={r.pe} previous={prev?.pe ?? null} />
-                                </span>
-                                <span className="num">
-                                  NWPS {r.netWorthPerShare != null ? formatNpr(r.netWorthPerShare) : "-"}
-                                  <MetricDelta current={r.netWorthPerShare} previous={prev?.netWorthPerShare ?? null} />
-                                </span>
-                                <span className="num">
-                                  Profit {r.profit != null ? formatNpr(r.profit, { compact: true }) : "-"}
-                                  <MetricDelta current={r.profit} previous={prev?.profit ?? null} />
-                                </span>
-                              </div>
+                              ) : null}
                             </div>
                             <FilingButton
                               documents={docs}
-                              title={`${r.type}${r.quarter ? ` ${r.quarter}` : ""} ${r.fy ?? ""}`.trim()}
+                              title={`${r.type}${r.quarter ? ` ${formatQuarter(r.quarter)}` : ""} ${r.fy ?? ""}`.trim()}
                               onSelect={onViewDocument}
+                            />
+                          </div>
+                          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4">
+                            <MetricCell
+                              label="EPS"
+                              value={r.eps != null ? formatNpr(r.eps) : "-"}
+                              current={r.eps}
+                              previous={prev?.eps ?? null}
+                            />
+                            <MetricCell
+                              label="P/E"
+                              value={r.pe != null ? formatNpr(r.pe) : "-"}
+                              current={r.pe}
+                              previous={prev?.pe ?? null}
+                            />
+                            <MetricCell
+                              label="NWPS"
+                              value={r.netWorthPerShare != null ? formatNpr(r.netWorthPerShare) : "-"}
+                              current={r.netWorthPerShare}
+                              previous={prev?.netWorthPerShare ?? null}
+                            />
+                            <MetricCell
+                              label="Profit"
+                              value={r.profit != null ? formatNpr(r.profit, { compact: true }) : "-"}
+                              current={r.profit}
+                              previous={prev?.profit ?? null}
                             />
                           </div>
                         </li>

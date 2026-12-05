@@ -2,9 +2,10 @@
 // client-side tool loop, automatic high-demand retries, and error recovery.
 
 import type { QueryClient } from "@tanstack/react-query";
-import { ADVISOR_TOOLS, runAdvisorTool, toolLabel, type ToolTrace } from "./tools";
+import { ADVISOR_TOOLS, runAdvisorTool, toolLabel, type AdvisorToolDeclaration, type ToolTrace } from "./tools";
 import { ADVISOR_MODELS, DEFAULT_ADVISOR_MODEL, modelLabel, type AdvisorModel } from "./models";
-import type { ProposedAction } from "./chat-store";
+import type { AdvisorArtifact, AdvisorWebSource, ProposedAction } from "./chat-store";
+import { redactSensitiveData } from "./security";
 
 export { ADVISOR_MODELS, DEFAULT_ADVISOR_MODEL, modelLabel, type AdvisorModel };
 
@@ -160,7 +161,8 @@ interface CreateParams {
   apiKey: string;
   model: string;
   input: unknown;
-  systemInstruction: string;
+  systemInstruction?: string | undefined;
+  tools?: AdvisorToolDeclaration[] | undefined;
   previousInteractionId: string | null;
   signal?: AbortSignal | undefined;
   onText?: ((delta: string) => void) | undefined;
@@ -170,11 +172,11 @@ async function createInteraction(params: CreateParams): Promise<StreamOutcome> {
   const body: Record<string, unknown> = {
     model: params.model,
     input: params.input,
-    system_instruction: params.systemInstruction,
-    tools: ADVISOR_TOOLS,
     store: true,
     stream: true,
   };
+  if (params.systemInstruction) body["system_instruction"] = params.systemInstruction;
+  if (params.tools && params.tools.length > 0) body["tools"] = params.tools;
   if (params.previousInteractionId) body["previous_interaction_id"] = params.previousInteractionId;
 
   const init: RequestInit = {
@@ -334,6 +336,10 @@ export interface AdvisorTurnResult {
   /** True when the stored conversation had expired and we started over. */
   restarted: boolean;
   proposedAction?: ProposedAction | undefined;
+  webSources?: AdvisorWebSource[] | undefined;
+  savedMemories?: string[] | undefined;
+  memoriesChanged?: boolean | undefined;
+  artifacts?: AdvisorArtifact[] | undefined;
 }
 
 export interface RetryNotice {
@@ -343,6 +349,11 @@ export interface RetryNotice {
   message: string;
 }
 
+export interface ThreadHistoryMessage {
+  role: "user" | "assistant";
+  text: string;
+}
+
 export interface AdvisorTurnOptions {
   apiKey: string;
   model: string;
@@ -350,6 +361,10 @@ export interface AdvisorTurnOptions {
   input: string;
   systemInstruction: string;
   previousInteractionId: string | null;
+  threadId?: string | undefined;
+  threadHistory?: ThreadHistoryMessage[] | undefined;
+  allowWebSearch?: boolean | undefined;
+  disableTools?: boolean | undefined;
   signal?: AbortSignal | undefined;
   onText?: ((delta: string) => void) | undefined;
   onToolStart?: ((trace: ToolTrace) => void) | undefined;
@@ -357,21 +372,51 @@ export interface AdvisorTurnOptions {
   onRetry?: ((notice: RetryNotice) => void) | undefined;
 }
 
+function buildInputWithHistory(latestInput: string, history?: ThreadHistoryMessage[]): string {
+  const safeLatest = redactSensitiveData(latestInput);
+  if (!history || history.length === 0) return safeLatest;
+  const recent = history
+    .filter((m) => m.text.trim().length > 0)
+    .slice(-12)
+    .map((m) => `${m.role === "user" ? "User" : "Sarathi"}: ${redactSensitiveData(m.text).trim().slice(0, 900)}`);
+  if (recent.length === 0) return safeLatest;
+  return [
+    "Previous conversation context in this thread (continuing after reload/session reset):",
+    ...recent,
+    "",
+    `Latest user message: ${safeLatest}`,
+  ].join("\n");
+}
+
 export async function runAdvisorTurn(options: AdvisorTurnOptions): Promise<AdvisorTurnResult> {
   const traces: ToolTrace[] = [];
+  const safeInput = redactSensitiveData(options.input);
+  const safeSystemInstruction = redactSensitiveData(options.systemInstruction);
+  const activeTools: AdvisorToolDeclaration[] = options.disableTools
+    ? []
+    : options.allowWebSearch
+      ? ADVISOR_TOOLS
+      : ADVISOR_TOOLS.filter((t) => t.name !== "search_web");
   let interactionId = options.previousInteractionId;
-  let input: unknown = options.input;
+  let input: unknown = interactionId ? safeInput : buildInputWithHistory(safeInput, options.threadHistory);
   let text = "";
   let restarted = false;
   let proposedAction: ProposedAction | undefined = undefined;
+  const webSources: AdvisorWebSource[] = [];
+  const savedMemories: string[] = [];
+  const artifacts: AdvisorArtifact[] = [];
+  let memoriesChanged = false;
 
-  const sendWithRetry = async (attempt = 0): Promise<StreamOutcome> => {
+  const sendWithRetry = async (round: number, attempt = 0): Promise<StreamOutcome> => {
+    // Only send full systemInstruction on round 0 or when interactionId is null
+    const systemForRound = round === 0 || !interactionId ? safeSystemInstruction : undefined;
     try {
       return await createInteraction({
         apiKey: options.apiKey,
         model: options.model,
         input,
-        systemInstruction: options.systemInstruction,
+        systemInstruction: systemForRound,
+        tools: activeTools,
         previousInteractionId: interactionId,
         signal: options.signal,
         onText: options.onText,
@@ -379,16 +424,19 @@ export async function runAdvisorTurn(options: AdvisorTurnOptions): Promise<Advis
     } catch (error) {
       if (options.signal?.aborted) throw error;
 
-      // Session expiration fallback: drop expired interaction ID and retry fresh
+      // Session expiration fallback: drop expired interaction ID and replay local thread history
       if (interactionId && error instanceof AdvisorError && (error.status === 400 || error.status === 404)) {
         interactionId = null;
         restarted = true;
         text = "";
+        const fallbackInput = buildInputWithHistory(safeInput, options.threadHistory);
+        input = fallbackInput;
         return await createInteraction({
           apiKey: options.apiKey,
           model: options.model,
-          input: options.input,
-          systemInstruction: options.systemInstruction,
+          input: fallbackInput,
+          systemInstruction: safeSystemInstruction,
+          tools: activeTools,
           previousInteractionId: null,
           signal: options.signal,
           onText: options.onText,
@@ -412,7 +460,7 @@ export async function runAdvisorTurn(options: AdvisorTurnOptions): Promise<Advis
         });
 
         await delayWithSignal(delayMs, options.signal);
-        return await sendWithRetry(attempt + 1);
+        return await sendWithRetry(round, attempt + 1);
       }
 
       throw error;
@@ -420,12 +468,22 @@ export async function runAdvisorTurn(options: AdvisorTurnOptions): Promise<Advis
   };
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
-    const outcome = await sendWithRetry();
+    const outcome = await sendWithRetry(round);
     text = outcome.text;
     if (outcome.interactionId) interactionId = outcome.interactionId;
 
     if (outcome.calls.length === 0) {
-      return { text, interactionId, traces, restarted, proposedAction };
+      return {
+        text,
+        interactionId,
+        traces,
+        restarted,
+        proposedAction,
+        webSources: webSources.length > 0 ? webSources : undefined,
+        savedMemories: savedMemories.length > 0 ? savedMemories : undefined,
+        memoriesChanged,
+        artifacts: artifacts.length > 0 ? artifacts : undefined,
+      };
     }
 
     for (const call of outcome.calls) {
@@ -434,18 +492,49 @@ export async function runAdvisorTurn(options: AdvisorTurnOptions): Promise<Advis
 
     const results = await Promise.all(
       outcome.calls.map(async (call) => {
-        const { trace, result } = await runAdvisorTool(options.client, call.name, call.args);
+        const { trace, result } = await runAdvisorTool(options.client, call.name, call.args, {
+          threadId: options.threadId,
+        });
         traces.push(trace);
         options.onToolEnd?.(trace);
-        if (
-          call.name === "propose_task" &&
-          result &&
-          typeof result === "object" &&
-          "staged" in result &&
-          (result as { staged?: boolean }).staged &&
-          "action" in result
-        ) {
-          proposedAction = (result as { action: ProposedAction }).action;
+        if (result && typeof result === "object") {
+          if (
+            call.name === "propose_task" &&
+            "staged" in result &&
+            (result as { staged?: boolean }).staged &&
+            "action" in result
+          ) {
+            proposedAction = (result as { action: ProposedAction }).action;
+          }
+          if (
+            call.name === "search_web" &&
+            "sources" in result &&
+            Array.isArray((result as { sources?: unknown }).sources)
+          ) {
+            const items = (result as { sources: AdvisorWebSource[] }).sources;
+            for (const s of items) {
+              if (s.url && !webSources.some((existing) => existing.url === s.url)) {
+                webSources.push(s);
+              }
+            }
+          }
+          if (call.name === "save_memory" && "saved" in result && (result as { saved?: boolean }).saved) {
+            memoriesChanged = true;
+            const mem = (result as { memory?: { content?: string } }).memory;
+            if (mem?.content) savedMemories.push(mem.content);
+          }
+          if (call.name === "forget_memory" && "removed" in result && (result as { removed?: boolean }).removed) {
+            memoriesChanged = true;
+          }
+          if (
+            call.name === "create_document" &&
+            "created" in result &&
+            (result as { created?: boolean }).created &&
+            "artifact" in result
+          ) {
+            const art = (result as { artifact?: AdvisorArtifact }).artifact;
+            if (art) artifacts.push(art);
+          }
         }
         return {
           type: "function_result" as const,
@@ -465,6 +554,10 @@ export async function runAdvisorTurn(options: AdvisorTurnOptions): Promise<Advis
     traces,
     restarted,
     proposedAction,
+    webSources: webSources.length > 0 ? webSources : undefined,
+    savedMemories: savedMemories.length > 0 ? savedMemories : undefined,
+    memoriesChanged,
+    artifacts: artifacts.length > 0 ? artifacts : undefined,
   };
 }
 

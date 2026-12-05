@@ -1,4 +1,4 @@
-// Text-to-Speech (TTS) and Speech-to-Text (STT) engine for Sarathi (सारथी).
+// Text-to-Speech (TTS) and Speech-to-Text (STT) engine for Sarathi.
 // Uses the native Web Speech API (zero dependencies, works offline).
 
 export function isSpeechSupported(): boolean {

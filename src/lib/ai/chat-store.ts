@@ -1,11 +1,32 @@
-// Multi-thread conversation persistence for Sarathi (सारथी).
+// Multi-thread conversation persistence for Sarathi.
 // Stored in browser localStorage only — never sent to any server.
+
+import { redactSensitiveData } from "@/lib/ai/security";
 
 export interface AdvisorToolChip {
   name: string;
   label: string;
   ok: boolean;
   ms: number;
+}
+
+export interface AdvisorWebSource {
+  title: string;
+  url: string;
+  source?: string | undefined;
+  publishedAt?: string | undefined;
+}
+
+export type ArtifactFormat = "markdown" | "csv" | "json" | "html" | "txt";
+
+export interface AdvisorArtifact {
+  id: string;
+  title: string;
+  filename: string;
+  format: ArtifactFormat;
+  content: string;
+  summary?: string | undefined;
+  createdAt: number;
 }
 
 export type ProposedActionType =
@@ -36,6 +57,9 @@ export interface AdvisorMessage {
   text: string;
   createdAt: number;
   tools?: AdvisorToolChip[] | undefined;
+  sources?: AdvisorWebSource[] | undefined;
+  savedMemories?: string[] | undefined;
+  artifacts?: AdvisorArtifact[] | undefined;
   error?: boolean | undefined;
   action?: ProposedAction | undefined;
 }
@@ -44,6 +68,7 @@ export interface AdvisorThread {
   id: string;
   title: string;
   interactionId: string | null;
+  model?: string | undefined;
   createdAt: number;
   updatedAt: number;
   messages: AdvisorMessage[];
@@ -64,6 +89,7 @@ const LEGACY_STORAGE_KEY = "ms-advisor.v1";
 const MAX_THREADS = 30;
 const MAX_MESSAGES_PER_THREAD = 50;
 const MAX_CHARS_PER_MESSAGE = 14_000;
+const MAX_CHARS_PER_ARTIFACT = 60_000;
 
 export function newId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
@@ -219,7 +245,15 @@ export function saveThread(thread: AdvisorThread) {
 
     const trimmedMessages = thread.messages.slice(-MAX_MESSAGES_PER_THREAD).map((m) => ({
       ...m,
-      text: m.text.slice(0, MAX_CHARS_PER_MESSAGE),
+      text: redactSensitiveData(m.text).slice(0, MAX_CHARS_PER_MESSAGE),
+      ...(m.artifacts
+        ? {
+            artifacts: m.artifacts.slice(0, 6).map((art) => ({
+              ...art,
+              content: redactSensitiveData(art.content).slice(0, MAX_CHARS_PER_ARTIFACT),
+            })),
+          }
+        : {}),
     }));
 
     // Auto title if still default and we have messages
@@ -326,4 +360,130 @@ export function clearAllThreads(): AdvisorThread {
   const fresh = newThread();
   saveThread(fresh);
   return fresh;
+}
+
+export function loadAllThreads(): AdvisorThread[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY_V2);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as AdvisorThread[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.sort((a, b) => b.updatedAt - a.updatedAt);
+  } catch {
+    return [];
+  }
+}
+
+export interface PastThreadDigest {
+  id: string;
+  title: string;
+  updatedAt: string;
+  messageCount: number;
+  lastUserTopic: string | null;
+  lastAssistantConclusion: string | null;
+}
+
+export function getRecentThreadDigests(excludeThreadId?: string, limit = 6): PastThreadDigest[] {
+  return loadAllThreads()
+    .filter((t) => t.id !== excludeThreadId && t.messages.length > 0)
+    .slice(0, limit)
+    .map((t) => {
+      const lastUser = [...t.messages].reverse().find((m) => m.role === "user");
+      const lastAssistant = [...t.messages].reverse().find((m) => m.role === "assistant" && !m.error);
+      return {
+        id: t.id,
+        title: t.title || "Conversation",
+        updatedAt: new Date(t.updatedAt).toISOString().slice(0, 10),
+        messageCount: t.messages.length,
+        lastUserTopic: lastUser ? redactSensitiveData(lastUser.text).replace(/\s+/g, " ").slice(0, 120) : null,
+        lastAssistantConclusion: lastAssistant
+          ? redactSensitiveData(lastAssistant.text).replace(/\s+/g, " ").slice(0, 160)
+          : null,
+      };
+    });
+}
+
+export interface PastActionRecord {
+  date: string;
+  threadTitle: string;
+  actionType: ProposedActionType;
+  market: "Global" | "NEPSE";
+  title: string;
+  symbol: string;
+  status: ProposedAction["status"];
+  quantity?: number | undefined;
+  price?: number | undefined;
+  currency?: string | undefined;
+}
+
+export function getPastActionsSummary(limit = 10): PastActionRecord[] {
+  const records: Array<PastActionRecord & { ts: number }> = [];
+  for (const t of loadAllThreads()) {
+    for (const m of t.messages) {
+      if (!m.action) continue;
+      const ts = m.action.executedAt ?? m.createdAt;
+      records.push({
+        ts,
+        date: new Date(ts).toISOString().slice(0, 10),
+        threadTitle: t.title || "Conversation",
+        actionType: m.action.actionType,
+        market: m.action.market,
+        title: m.action.title,
+        symbol: m.action.symbol,
+        status: m.action.status,
+        quantity: m.action.quantity,
+        price: m.action.price,
+        currency: m.action.currency,
+      });
+    }
+  }
+  return records
+    .sort((a, b) => b.ts - a.ts)
+    .slice(0, limit)
+    .map(({ ts: _ts, ...rest }) => rest);
+}
+
+export function searchPastConversations(query: string, limit = 8) {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return { threads: getRecentThreadDigests(undefined, limit), actions: getPastActionsSummary(limit) };
+
+  const matchedMessages: Array<{
+    threadId: string;
+    threadTitle: string;
+    date: string;
+    role: "user" | "assistant";
+    excerpt: string;
+  }> = [];
+
+  for (const t of loadAllThreads()) {
+    for (const m of t.messages) {
+      if (m.error) continue;
+      const text = redactSensitiveData(m.text);
+      if (text.toLowerCase().includes(needle) || t.title.toLowerCase().includes(needle)) {
+        matchedMessages.push({
+          threadId: t.id,
+          threadTitle: t.title || "Conversation",
+          date: new Date(m.createdAt).toISOString().slice(0, 10),
+          role: m.role,
+          excerpt: text.replace(/\s+/g, " ").slice(0, 260),
+        });
+      }
+      if (matchedMessages.length >= limit) break;
+    }
+    if (matchedMessages.length >= limit) break;
+  }
+
+  const matchedActions = getPastActionsSummary(25).filter(
+    (a) =>
+      a.symbol.toLowerCase().includes(needle) ||
+      a.title.toLowerCase().includes(needle) ||
+      a.actionType.toLowerCase().includes(needle),
+  );
+
+  return {
+    query,
+    matchedMessages,
+    matchedActions: matchedActions.slice(0, limit),
+  };
 }

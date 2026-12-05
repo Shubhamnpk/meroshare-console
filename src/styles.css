@@ -61,6 +61,7 @@
 }
 
 :root {
+  color-scheme: dark;
   --radius: 0.875rem;
 
   --background: oklch(0.168 0.022 262);
@@ -116,6 +117,7 @@
 }
 
 .light {
+  color-scheme: light;
   --background: oklch(0.985 0.004 250);
   --foreground: oklch(0.21 0.026 262);
   --surface: oklch(1 0 0);

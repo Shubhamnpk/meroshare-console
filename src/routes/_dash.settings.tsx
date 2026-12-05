@@ -41,6 +41,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Panel } from "@/components/ui/panel";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useSettings, COLOR_OPTIONS, type ThemePref } from "@/lib/settings";
 import { clearRemembered, loadRemembered } from "@/lib/remember-me";
@@ -628,8 +629,8 @@ function AiAdvisorCard() {
     <Panel padding="lg" shadow className="space-y-4">
       <SectionHeader
         icon={Sparkles}
-        title="Sarathi (सारथी) — AI advisor"
-        subtitle="Ask about your portfolio, risk, and technical analysis in plain language. Runs on your own Google Gemini key."
+        title="Sarathi — AI advisor"
+        subtitle="Ask about your portfolio, risk, technical analysis, and live market news. Runs on your own Google Gemini key."
         badge={aiAdvisor ? "Enabled" : "Beta"}
       />
 
@@ -691,18 +692,18 @@ function AiAdvisorCard() {
           <Label htmlFor="ai-model" className="text-xs text-muted-foreground">
             Model
           </Label>
-          <select
-            id="ai-model"
-            value={aiModel}
-            onChange={(event) => setAiModel(event.target.value)}
-            className="h-8 rounded-lg border border-border/70 bg-background px-2 text-xs font-medium outline-none focus:border-primary/50"
-          >
-            {ADVISOR_MODELS.map((model) => (
-              <option key={model.id} value={model.id}>
-                {model.label} — {model.note}
-              </option>
-            ))}
-          </select>
+          <Select value={aiModel} onValueChange={setAiModel}>
+            <SelectTrigger id="ai-model" className="h-8 w-auto min-w-[14rem] rounded-lg border-border/70 bg-background px-2.5 text-xs font-medium shadow-none">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ADVISOR_MODELS.map((model) => (
+                <SelectItem key={model.id} value={model.id} className="text-xs">
+                  {model.label} — {model.note}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
         {status ? (

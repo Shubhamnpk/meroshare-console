@@ -3,19 +3,20 @@ import { useQuery } from "@tanstack/react-query";
 import { KeyRound, Sparkles } from "lucide-react";
 import { AdvisorChat } from "@/components/ai/advisor-chat";
 import { Button } from "@/components/ui/button";
+import { Panel } from "@/components/ui/panel";
 import { useSettings } from "@/lib/settings";
 import { sessionQuery } from "@/lib/queries";
 
 export const Route = createFileRoute("/_dash/assistant")({
   head: () => ({
     meta: [
-      { title: "Sarathi (सारथी) — AI Advisor | MeroShare Investor Console" },
+      { title: "Sarathi | MeroShare Investor Console" },
       {
         name: "description",
         content:
-          "Ask about your NEPSE portfolio risk, technical analysis, dividends, or upcoming IPOs. Sarathi reads your MeroShare data on-device and runs on your free Gemini API key.",
+          "Ask about your NEPSE portfolio risk, technical analysis, dividends, IPOs, or live market news. Sarathi reads your MeroShare data on-device and runs on your free Gemini API key.",
       },
-      { property: "og:title", content: "Sarathi (सारथी) — AI Advisor | MeroShare Investor Console" },
+      { property: "og:title", content: "Sarathi | MeroShare Investor Console" },
     ],
   }),
   component: AssistantPage,
@@ -30,24 +31,26 @@ function AssistantPage() {
     return (
       <div className="space-y-6">
         <header className="space-y-1">
-          <h1 className="flex items-center gap-2 font-display text-2xl font-bold tracking-tight">
-            Sarathi <span className="font-normal text-muted-foreground">सारथी</span>
-            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[0.68rem] font-semibold text-primary">
-              AI Advisor
+          <div className="flex items-center gap-2">
+            <h1 className="font-display text-2xl font-bold tracking-tight">Sarathi</h1>
+            <span className="rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[0.68rem] font-semibold text-primary">
+              AI Workspace
             </span>
-          </h1>
-          <p className="text-sm text-muted-foreground">Your trusted financial charioteer for NEPSE & MeroShare.</p>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Portfolio intelligence, technical analysis, persistent memories, and live market news in one place.
+          </p>
         </header>
-        <div className="flex flex-col items-start gap-4 rounded-2xl border border-border/70 bg-card p-6 shadow-sm">
-          <span className="flex size-11 items-center justify-center rounded-full bg-primary/10 text-primary">
+        <Panel padding="lg" shadow className="flex flex-col items-start gap-4">
+          <span className="flex size-11 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
             <Sparkles className="size-5" />
           </span>
           <div>
             <p className="font-semibold">Enable Sarathi to begin</p>
-            <p className="mt-1 max-w-prose text-sm text-muted-foreground leading-relaxed">
-              Sarathi answers questions about your holdings, portfolio risk, technical indicators (RSI, Moving
-              Averages), dividends, and IPOs using the real data this app already shows you. It runs directly on your
-              own free Google Gemini key, stored safely on this device.
+            <p className="mt-1 max-w-prose text-sm leading-relaxed text-muted-foreground">
+              Sarathi analyzes your holdings, portfolio risk, technical indicators (RSI, Moving Averages), dividends,
+              and live market news using the data already in MeroShare Console. It runs directly on your own free Google
+              Gemini key stored on this device.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -60,7 +63,7 @@ function AssistantPage() {
               </Link>
             </Button>
           </div>
-        </div>
+        </Panel>
       </div>
     );
   }
@@ -69,16 +72,16 @@ function AssistantPage() {
     return (
       <div className="space-y-6">
         <header className="space-y-1">
-          <h1 className="flex items-center gap-2 font-display text-2xl font-bold tracking-tight">
-            Sarathi <span className="font-normal text-muted-foreground">सारथी</span>
-            <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[0.68rem] font-semibold text-primary">
-              AI Advisor
+          <div className="flex items-center gap-2">
+            <h1 className="font-display text-2xl font-bold tracking-tight">Sarathi</h1>
+            <span className="rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 text-[0.68rem] font-semibold text-primary">
+              AI Workspace
             </span>
-          </h1>
+          </div>
           <p className="text-sm text-muted-foreground">One step left: connect your free Gemini API key.</p>
         </header>
-        <div className="flex flex-col items-start gap-4 rounded-2xl border border-border/70 bg-card p-6 shadow-sm">
-          <span className="flex size-11 items-center justify-center rounded-full bg-primary/10 text-primary">
+        <Panel padding="lg" shadow className="flex flex-col items-start gap-4">
+          <span className="flex size-11 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
             <KeyRound className="size-5" />
           </span>
           <div>
@@ -97,7 +100,7 @@ function AssistantPage() {
                 and create a free Gemini API key.
               </li>
               <li>Paste your key in Settings → Advanced → Sarathi.</li>
-              <li>Return here to start analyzing your portfolio and NEPSE scrips.</li>
+              <li>Return here to start analyzing your portfolio, memories, and live market news.</li>
             </ol>
           </div>
           <Button size="sm" asChild>
@@ -105,7 +108,7 @@ function AssistantPage() {
               Open settings
             </Link>
           </Button>
-        </div>
+        </Panel>
       </div>
     );
   }
