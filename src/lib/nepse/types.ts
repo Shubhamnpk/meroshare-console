@@ -143,6 +143,14 @@ export interface ScripDetail {
   dividend: DividendRow | null;
 }
 
+/** One PDF attached to a financial report (NEPSE filing). */
+export interface FinancialDoc {
+  /** Cleaned file name, e.g. "Nabil Bank Q3 Unaudited Financial". */
+  name: string;
+  submittedDate: string | null;
+  url: string;
+}
+
 /** One published financial statement period (annual or quarterly). */
 export interface FinancialReport {
   type: string;
@@ -163,8 +171,10 @@ export interface FinancialReport {
   /** Operating Margin (%). Non-banking companies. */
   operatingMargin: number | null;
   submittedDate: string | null;
-  /** URL of the source PDF (NEPSE annual/quarterly report). */
+  /** URL of the first source PDF (kept for single-document callers). */
   documentUrl: string | null;
+  /** Every filing attached to this period (NEPSE often uploads several). */
+  documents: FinancialDoc[];
 }
 
 /** Structured financial history for one scrip from the YONEPSE feed. */

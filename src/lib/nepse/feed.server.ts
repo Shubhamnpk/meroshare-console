@@ -13,6 +13,7 @@ import type {
   DailyBar,
   DividendRow,
   ExchangeMessageRow,
+  FinancialDoc,
   FinancialReport,
   IpoArchiveRow,
   LivePrice,
@@ -1059,11 +1060,70 @@ export async function getScripDetail(symbol: string): Promise<ScripDetail> {
   return { overview, history: bars, intraday: points, dividend };
 }
 
+/** Readable title from a filing path: "…/Q3 report_123.pdf" → "Q3 report". */
+function documentName(path: string): string {
+  const last = path.split("/").pop() ?? path;
+  let decoded = last;
+  try {
+    decoded = decodeURIComponent(last);
+  } catch {
+    // keep the raw name when the path is not valid percent-encoding
+  }
+  return (
+    decoded
+      .replace(/\.pdf$/i, "")
+      .replace(/[_-]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim() || last
+  );
+}
+
+/**
+ * One report row from the YONEPSE feed, with every attached filing.
+ * Bulk callers pass `withDocuments: false` — the screener ships thousands of
+ * rows and never renders filing lists, so only the first URL travels with it.
+ */
+function mapFinancialReport(rec: Rec, baseUrl: string | null, withDocuments = true): FinancialReport {
+  const documents: FinancialDoc[] = (Array.isArray(rec["documents"]) ? (rec["documents"] as unknown[]) : []).flatMap(
+    (raw) => {
+      const doc = raw as Rec;
+      const path = str(doc["path"]);
+      if (!path || !baseUrl) return [];
+      return [
+        {
+          name: documentName(path),
+          submittedDate: str(doc["submitted_date"]),
+          url: `${baseUrl}${encodeURIComponent(path)}`,
+        },
+      ];
+    },
+  );
+  const latest = documents[0] ?? null;
+  return {
+    type: str(rec["type"]) ?? "Report",
+    fy: str(rec["fy"]),
+    fyNepali: str(rec["fy_nepali"]),
+    quarter: str(rec["quarter"]),
+    pe: num(rec["pe"]) || null,
+    eps: num(rec["eps"]) || null,
+    paidUpCapital: num(rec["paid_up_capital"]) || null,
+    profit: num(rec["profit"]) || null,
+    netWorthPerShare: num(rec["net_worth_per_share"]) || null,
+    roe: null,
+    npl: null,
+    car: null,
+    operatingMargin: null,
+    submittedDate: latest?.submittedDate ?? null,
+    documentUrl: latest?.url ?? null,
+    documents: withDocuments ? documents : [],
+  };
+}
+
 /**
  * Structured financial history (EPS, P/E, profit, net worth, paid-up capital)
  * per reported period for one scrip, from the YONEPSE company financials feed.
- * Sorted newest-first by submission date. Reports without a document carry a
- * null URL; the rest link to the NEPSE source PDF.
+ * Sorted newest-first by submission date. Every attached filing is kept —
+ * NEPSE regularly uploads two or more PDFs for the same period.
  */
 export async function getScripFinancials(symbol: string): Promise<ScripFinancials | null> {
   const upper = symbol.toUpperCase();
@@ -1077,30 +1137,7 @@ export async function getScripFinancials(symbol: string): Promise<ScripFinancial
   const rawReports = Array.isArray(row?.["reports"]) ? (row["reports"] as unknown[]) : [];
 
   const reports: FinancialReport[] = rawReports
-    .flatMap((raw): FinancialReport[] => {
-      const rec = raw as Rec;
-      const doc = Array.isArray(rec["documents"]) ? ((rec["documents"] as unknown[])[0] as Rec) : null;
-      const path = str(doc?.["path"]);
-      return [
-        {
-          type: str(rec["type"]) ?? "Report",
-          fy: str(rec["fy"]),
-          fyNepali: str(rec["fy_nepali"]),
-          quarter: str(rec["quarter"]),
-          pe: num(rec["pe"]) || null,
-          eps: num(rec["eps"]) || null,
-          paidUpCapital: num(rec["paid_up_capital"]) || null,
-          profit: num(rec["profit"]) || null,
-          netWorthPerShare: num(rec["net_worth_per_share"]) || null,
-          roe: null,
-          npl: null,
-          car: null,
-          operatingMargin: null,
-          submittedDate: str(doc?.["submitted_date"]),
-          documentUrl: path && baseUrl ? `${baseUrl}${encodeURIComponent(path)}` : null,
-        },
-      ];
-    })
+    .map((raw) => mapFinancialReport(raw as Rec, baseUrl))
     .sort((a, b) => (b.submittedDate ?? "").localeCompare(a.submittedDate ?? ""));
 
   if (reports.length === 0) return null;
@@ -1133,30 +1170,7 @@ export async function getAllFinancials(): Promise<Map<string, FinancialReport[]>
     const rawReports = Array.isArray(row?.["reports"]) ? (row["reports"] as unknown[]) : [];
 
     const reports: FinancialReport[] = rawReports
-      .flatMap((raw): FinancialReport[] => {
-        const rec = raw as Rec;
-        const doc = Array.isArray(rec["documents"]) ? ((rec["documents"] as unknown[])[0] as Rec) : null;
-        const path = str(doc?.["path"]);
-        return [
-          {
-            type: str(rec["type"]) ?? "Report",
-            fy: str(rec["fy"]),
-            fyNepali: str(rec["fy_nepali"]),
-            quarter: str(rec["quarter"]),
-            pe: num(rec["pe"]) || null,
-            eps: num(rec["eps"]) || null,
-            paidUpCapital: num(rec["paid_up_capital"]) || null,
-            profit: num(rec["profit"]) || null,
-            netWorthPerShare: num(rec["net_worth_per_share"]) || null,
-            roe: null,
-            npl: null,
-            car: null,
-            operatingMargin: null,
-            submittedDate: str(doc?.["submitted_date"]),
-            documentUrl: path && baseUrl ? `${baseUrl}${encodeURIComponent(path)}` : null,
-          },
-        ];
-      })
+      .map((raw) => mapFinancialReport(raw as Rec, baseUrl, false))
       .sort((a, b) => (b.submittedDate ?? "").localeCompare(a.submittedDate ?? ""));
 
     if (reports.length > 0) result.set(upper, reports);
