@@ -70,7 +70,8 @@ import { sectorOf } from "@/lib/nepse/sectors";
 import { SellBreakdownDialog, HoldingAgeDialog } from "@/components/market/position-pnl-card";
 import { avgCashLast5Y, avgTotalLast5Y } from "@/lib/nepse/timeline";
 import { cn } from "@/lib/utils";
-import type { FinancialReport, PricePoint } from "@/lib/nepse/types";
+import type { FinancialDoc, FinancialReport, PricePoint } from "@/lib/nepse/types";
+import { DocumentPickerModal } from "@/components/ui/document-picker-modal";
 import type { TransactionItem } from "@/lib/meroshare/types";
 
 function resolveFaceValue(
@@ -325,6 +326,78 @@ function MetricDelta({ current, previous }: { current: number | null; previous: 
   );
 }
 
+/**
+ * One entry point for a report's PDFs.
+ * A single document opens straight into the viewer; several open a picker.
+ */
+function FilingButton({
+  documents,
+  title,
+  onSelect,
+  variant = "compact",
+}: {
+  documents: FinancialDoc[];
+  title: string;
+  onSelect: (url: string, title: string) => void;
+  variant?: "compact" | "row";
+}) {
+  const [open, setOpen] = useState(false);
+  if (documents.length === 0) return null;
+
+  const multiple = documents.length > 1;
+  const first = documents[0]!;
+  const base =
+    variant === "row"
+      ? "flex w-full items-center gap-2 rounded-lg border border-border/60 bg-surface px-2.5 py-1.5 text-left text-xs transition-colors hover:border-primary/40 hover:bg-primary/5"
+      : "flex shrink-0 items-center gap-1 rounded-lg border border-border/70 px-2 py-1 font-medium text-primary transition-colors hover:bg-primary/10";
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup={multiple ? "dialog" : undefined}
+        onClick={() => (multiple ? setOpen(true) : onSelect(first.url, title))}
+        className={base}
+        title={multiple ? `${documents.length} filings attached` : first.name}
+      >
+        {variant === "row" ? (
+          <>
+            <FileText className="size-3.5 shrink-0 text-primary" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">
+                {multiple ? `${documents.length} filings` : first.name}
+              </span>
+              {!multiple && first.submittedDate ? (
+                <span className="num block text-[0.65rem] text-muted-foreground">
+                  {formatDate(first.submittedDate)}
+                </span>
+              ) : null}
+            </span>
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+          </>
+        ) : (
+          <>
+            {multiple ? `${documents.length} docs` : "Report"}
+            {multiple ? <ChevronDown className="size-3.5" aria-hidden /> : null}
+          </>
+        )}
+      </button>
+      {multiple && (
+        <DocumentPickerModal
+          open={open}
+          onOpenChange={setOpen}
+          title={title}
+          documents={documents}
+          onSelect={(document) => {
+            setOpen(false);
+            onSelect(document.url, `${title} · ${document.name}`);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 function FinancialSummary({
   report,
   previous,
@@ -432,25 +505,13 @@ function FinancialSummary({
             <dt className="text-xs text-muted-foreground">
               {report.documents.length === 1 ? "Filing" : `Filings (${report.documents.length})`}
             </dt>
-            <dd className="mt-1 space-y-1">
-              {report.documents.map((doc) => (
-                <button
-                  key={doc.url}
-                  type="button"
-                  onClick={() => onViewDocument(doc.url, `${report.type} · ${doc.name}`)}
-                  className="flex w-full items-center gap-2 rounded-lg border border-border/60 bg-surface px-2.5 py-1.5 text-left text-xs transition-colors hover:border-primary/40 hover:bg-primary/5"
-                >
-                  <FileText className="size-3.5 shrink-0 text-primary" />
-                  <span className="min-w-0 flex-1 truncate font-medium" title={doc.name}>
-                    {doc.name}
-                  </span>
-                  {doc.submittedDate ? (
-                    <span className="num shrink-0 text-[0.65rem] text-muted-foreground">
-                      {formatDate(doc.submittedDate)}
-                    </span>
-                  ) : null}
-                </button>
-              ))}
+            <dd className="mt-1">
+              <FilingButton
+                documents={report.documents}
+                title={`${report.type}${report.quarter ? ` ${report.quarter}` : ""} ${report.fy ?? ""}`.trim()}
+                onSelect={onViewDocument}
+                variant="row"
+              />
             </dd>
           </div>
         ) : null}
@@ -466,7 +527,6 @@ function ReportGroups({
   reports: FinancialReport[];
   onViewDocument: (url: string, title: string) => void;
 }) {
-  const [openDocs, setOpenDocs] = useState<string | null>(null);
   const groups = useMemo(() => {
     const byFy = new Map<string, FinancialReport[]>();
     for (const r of reports) {
@@ -556,10 +616,11 @@ function ReportGroups({
                     {list.map((r, ri) => {
                       const prev = list[ri + 1] ?? groups[i + 1]?.[1]?.[0] ?? null;
                       const docs = r.documents ?? [];
-                      const rowKey = `${r.type}-${r.quarter ?? r.fy ?? ri}`;
-                      const expanded = openDocs === rowKey;
                       return (
-                        <li key={rowKey} className="rounded-xl border border-border/60 bg-surface text-xs">
+                        <li
+                          key={`${r.type}-${r.quarter ?? r.fy ?? ri}`}
+                          className="rounded-xl border border-border/60 bg-surface text-xs"
+                        >
                           <div className="flex items-center justify-between gap-3 px-3 py-2">
                             <div className="min-w-0">
                               <p className="font-semibold">
@@ -587,57 +648,12 @@ function ReportGroups({
                                 </span>
                               </div>
                             </div>
-                            {docs.length === 0 ? null : docs.length === 1 ? (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  onViewDocument(
-                                    docs[0]!.url,
-                                    `${r.type}${r.quarter ? ` ${r.quarter}` : ""} ${r.fy ?? ""}`.trim(),
-                                  )
-                                }
-                                className="shrink-0 rounded-lg border border-border/70 px-2 py-1 font-medium text-primary transition-colors hover:bg-primary/10"
-                                title={docs[0]!.name}
-                              >
-                                Report
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                aria-expanded={expanded}
-                                onClick={() => setOpenDocs(expanded ? null : rowKey)}
-                                className="flex shrink-0 items-center gap-1 rounded-lg border border-border/70 px-2 py-1 font-medium text-primary transition-colors hover:bg-primary/10"
-                                title={`${docs.length} filings attached`}
-                              >
-                                {docs.length} docs
-                                <ChevronDown
-                                  className={cn("size-3.5 transition-transform", expanded && "rotate-180")}
-                                  aria-hidden
-                                />
-                              </button>
-                            )}
+                            <FilingButton
+                              documents={docs}
+                              title={`${r.type}${r.quarter ? ` ${r.quarter}` : ""} ${r.fy ?? ""}`.trim()}
+                              onSelect={onViewDocument}
+                            />
                           </div>
-                          {docs.length > 1 && expanded ? (
-                            <ul className="space-y-1 border-t border-border/40 px-3 py-2">
-                              {docs.map((doc) => (
-                                <li key={doc.url} className="flex items-center justify-between gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => onViewDocument(doc.url, `${r.type} · ${doc.name}`)}
-                                    className="min-w-0 flex-1 truncate text-left font-medium text-primary hover:underline"
-                                    title={doc.name}
-                                  >
-                                    {doc.name}
-                                  </button>
-                                  {doc.submittedDate ? (
-                                    <span className="num shrink-0 text-[0.65rem] text-muted-foreground">
-                                      {formatDate(doc.submittedDate)}
-                                    </span>
-                                  ) : null}
-                                </li>
-                              ))}
-                            </ul>
-                          ) : null}
                         </li>
                       );
                     })}
