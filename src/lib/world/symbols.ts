@@ -23,7 +23,7 @@ export function normalizeWorldSymbol(raw: string | null | undefined): string | n
 export function worldCandidates(symbol: string): string[] {
   const out = [symbol];
   if (!symbol.includes(".") && !symbol.includes("-") && !symbol.startsWith("^") && !symbol.endsWith("=X")) {
-    out.push(`${symbol}.NS`, `${symbol}.BO`);
+    out.push(`${symbol}.NS`, `${symbol}.BO`, `${symbol}.IL`);
   }
   return out;
 }
