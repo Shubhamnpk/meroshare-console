@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { native, bigMoney, useGlobalLotRows, GlobalLotsDialog } from "@/components/world/global-position-sheet";
 import { worldHistoryQuery, worldIntradayQuery, worldQuoteQuery, worldCompanyQuery } from "@/lib/queries";
 import { sameNativeCurrency } from "@/lib/world/lots";
+import { formatDisplay, useDisplayCurrency, useDisplayRates } from "@/lib/world/display";
 import { formatHoldingTime } from "@/lib/format";
 import { deriveHoldings, useGlobalTxns } from "@/lib/world/store";
 import { aggregateBars, type BarAgg } from "@/lib/charts/aggregate";
@@ -214,6 +215,11 @@ export function GlobalTerminalCard({
   const heldCost = holding ? holding.qty * holding.avgPrice : 0;
   const heldGain = holding && priceLive ? heldValue - heldCost : 0;
   const heldPct = heldCost > 0 && priceLive ? (heldGain / heldCost) * 100 : 0;
+  // Return reads in the Settings display currency, matching the lots dialog
+  // it opens; native stays as a muted aside.
+  const displayCurrency = useDisplayCurrency();
+  const dispRates = useDisplayRates([currency]);
+  const heldGainDisp = currency && dispRates?.[currency] != null ? heldGain * dispRates[currency] : null;
   // Same lots model as the position sheet: unit-weighted average age plus
   // the shared lots dialog (per-lot age + gain).
   const [lotsOpen, setLotsOpen] = useState(false);
@@ -536,8 +542,15 @@ export function GlobalTerminalCard({
                     heldGain >= 0 ? "text-gain" : "text-loss",
                   )}
                 >
-                  {priceLive ? `${heldGain >= 0 ? "+" : "−"}${native(Math.abs(heldGain), currency)} ` : "—"}
+                  {priceLive
+                    ? `${heldGain >= 0 ? "+" : "−"}${heldGainDisp != null ? formatDisplay(Math.abs(heldGainDisp), displayCurrency) : native(Math.abs(heldGain), currency)} `
+                    : "—"}
                   {priceLive ? <span>({heldPct.toFixed(2)}%)</span> : null}
+                  {priceLive && heldGainDisp != null && !sameNativeCurrency(currency, displayCurrency) ? (
+                    <span className="ml-1.5 text-xs font-medium text-muted-foreground no-underline">
+                      {native(Math.abs(heldGain), currency)}
+                    </span>
+                  ) : null}
                 </span>
               </button>
               <div className="flex items-center justify-between gap-2">

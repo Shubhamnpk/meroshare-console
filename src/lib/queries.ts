@@ -217,10 +217,20 @@ export const portfolioHistoryQuery = (
   months: number,
   granularity: PortfolioGranularity,
   enabled = true,
+  freezeCutoff: number | null = null,
 ) =>
   queryOptions({
-    queryKey: ["portfolio-history", months, granularity, JSON.stringify(holdings.map((h) => h.scrip))],
-    queryFn: () => getPortfolioHistorySeries({ data: { holdings, months, granularity } }),
+    queryKey: [
+      "portfolio-history",
+      months,
+      granularity,
+      JSON.stringify(holdings.map((h) => [h.scrip, h.units])),
+      freezeCutoff,
+    ],
+    queryFn: () =>
+      getPortfolioHistorySeries({
+        data: { holdings, months, granularity, ...(freezeCutoff != null ? { freezeCutoff } : {}) },
+      }),
     enabled: enabled && holdings.length > 0,
     staleTime: 30 * 60_000,
   });

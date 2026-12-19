@@ -35,7 +35,7 @@ import {
   getFloorSheetTrail as fetchFloorSheetTrail,
   getBrokers as fetchBrokers,
 } from "./brokers.server";
-import { parseNptEpoch, type UnitSnapshot } from "./timeline";
+import { parseNptEpoch, unitsHeldAt, type UnitSnapshot } from "./timeline";
 import type {
   BrokerRow,
   ChartBar,
@@ -307,10 +307,16 @@ export const getPortfolioHistorySeries = createServerFn({ method: "POST" })
         holdings: z.array(z.object({ scrip: z.string().trim().min(1).max(24), units: z.number().min(0) })).max(200),
         months: z.number().int().min(0).max(120),
         granularity: z.enum(["day", "month", "year"]).default("day"),
+        // Frozen holding: epoch-second cutoff; units collapse to what was held
+        // at that moment and stay constant on every point (later trades ignored).
+        freezeCutoff: z.number().int().min(1).max(4102444800).optional(),
       })
       .parse(input),
   )
   .handler(async ({ data }): Promise<PortfolioTimeline> => {
+    const freezeCutoff = data.freezeCutoff ?? null;
+    const frozenSnaps = (snaps: UnitSnapshot[]): UnitSnapshot[] =>
+      freezeCutoff == null ? snaps : [{ time: 0, units: unitsHeldAt(snaps, freezeCutoff) }];
     const auth = await requireAuth();
     if (auth.demo) {
       const wanted = new Set(data.holdings.map((h) => h.scrip.toUpperCase()));
@@ -339,7 +345,7 @@ export const getPortfolioHistorySeries = createServerFn({ method: "POST" })
       for (const arr of snapshotsBySymbol.values()) arr.sort((a, b) => a.time - b.time);
       const timelines = [...snapshotsBySymbol.entries()].map(([symbol, snapshots]) => ({
         symbol,
-        snapshots,
+        snapshots: frozenSnaps(snapshots),
       }));
       const failed = [...wanted]
         .filter((s) => !snapshotsBySymbol.has(s))
@@ -398,7 +404,7 @@ export const getPortfolioHistorySeries = createServerFn({ method: "POST" })
 
     const timelines = [...snapshotsBySymbol.entries()].map(([symbol, snapshots]) => ({
       symbol,
-      snapshots,
+      snapshots: frozenSnaps(snapshots),
     }));
     const failed = [...wanted]
       .filter((s) => !snapshotsBySymbol.has(s))

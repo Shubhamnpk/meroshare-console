@@ -3,16 +3,15 @@ import { ErrorBlock, LoadingBlock, EmptyBlock } from "@/components/states";
 import { DeltaPill } from "@/components/stat-card";
 import { SortableTh, sortBy, useSort } from "@/components/sortable-table";
 import { useMemo, useState, type ReactNode } from "react";
-import { ChevronDown, Gift, LineChart } from "lucide-react";
+import { ChevronDown, Gift, LineChart, Snowflake, X } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AreaChart } from "@/components/market/area-chart";
 import { dividendsQuery, faceValuesQuery, portfolioHistoryQuery, transactionsQuery } from "@/lib/queries";
 import { useSettings } from "@/lib/settings";
 import { parseNptEpoch, unitsHeldAt, type UnitSnapshot } from "@/lib/nepse/timeline";
-import { formatDate, formatNpr, formatPercent, formatQty, toNumber } from "@/lib/format";
-import { GlobalDividendsPanel } from "@/components/world/global-dividends-panel";
-import { useGlobalTxns } from "@/lib/world/store";
+import { formatDate, formatNpr, formatNumber, formatPercent, formatQty, toNumber } from "@/lib/format";
+import { Money } from "@/components/ui/money";
 import { cn } from "@/lib/utils";
 import type { DividendRow, EnrichedHolding, PortfolioGranularity, PortfolioHistoryPoint } from "@/lib/nepse/types";
 import type { TransactionItem } from "@/lib/meroshare/types";
@@ -101,12 +100,17 @@ function PriceHistoryTab({
   const [rangeMonths, setRangeMonths] = useState<number>(12);
   const [selected, setSelected] = useState<number | null>(null);
   const [mode, setMode] = useState<"profit" | "total">("profit");
+  // Frozen holding: server collapses units to what was held at the cutoff
+  // (end of the clicked point's day) and holds them constant after it.
+  const [frozen, setFrozen] = useState<{ cutoff: number; pointTime: number; label: string } | null>(null);
 
   const history = useQuery(
     portfolioHistoryQuery(
       holdings.map((h) => ({ scrip: h.scrip, units: h.units })),
       rangeMonths,
       granularity,
+      true,
+      frozen?.cutoff ?? null,
     ),
   );
   const timelinePoints = useMemo(() => history.data?.points ?? [], [history.data?.points]);
@@ -139,21 +143,51 @@ function PriceHistoryTab({
     return monthLabel(time);
   };
 
+  const freezeAtPoint = (pointTime: number) => {
+    setFrozen({ cutoff: Math.floor(pointTime) + 86399, pointTime, label: formatLabel(pointTime) });
+    const spanMonths = Math.ceil((Date.now() / 1000 - pointTime) / 86400 / 30.44);
+    if (spanMonths > rangeMonths) {
+      const next = RANGE_OPTIONS.find((o) => o.months >= spanMonths);
+      if (next) setRangeMonths(next.months);
+    }
+  };
+  const clearFrozen = () => {
+    setFrozen(null);
+    setSelected(null);
+    setRangeMonths(12);
+    setGranularity("day");
+  };
+
   const historyStats = useMemo(() => {
     if (displayPoints.length < 2) return null;
-    const start = displayPoints[0]!.value;
+    const snap = frozen ? displayPoints.findIndex((p) => p.time >= frozen.pointTime) : -1;
+    const startIdx = frozen ? (snap >= 0 ? snap : displayPoints.length - 1) : 0;
+    const start = displayPoints[startIdx]!.value;
     const end = displayPoints[displayPoints.length - 1]!.value;
     return {
       start,
+      startIdx,
       end,
       change: end - start,
       pct: start > 0 ? ((end - start) / start) * 100 : 0,
       high: Math.max(...displayPoints.map((p) => p.value)),
       low: Math.min(...displayPoints.map((p) => p.value)),
     };
-  }, [displayPoints]);
+  }, [displayPoints, frozen]);
 
   const selectedPoint = selected != null ? timelinePoints.find((p) => p.time === selected) : undefined;
+  // Previous point feeds the breakdown Chg column (day change vs prev close).
+  const prevPoint = useMemo(() => {
+    if (selected == null) return undefined;
+    const i = timelinePoints.findIndex((p) => p.time === selected);
+    return i > 0 ? timelinePoints[i - 1] : undefined;
+  }, [timelinePoints, selected]);
+  const prevCloses = useMemo(
+    () =>
+      prevPoint ? Object.fromEntries(prevPoint.breakdown.map((b) => [b.symbol.toUpperCase(), b.close])) : undefined,
+    [prevPoint],
+  );
+  const prevPointValue = prevPoint?.value ?? undefined;
 
   if (history.isLoading) return <LoadingBlock label="Building price history" />;
   if (history.isError) return <ErrorBlock error={history.error} retry={() => void history.refetch()} />;
@@ -182,7 +216,22 @@ function PriceHistoryTab({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="flex items-center gap-2 font-display text-sm font-semibold">Portfolio value over time</h3>
+        <h3 className="flex items-center gap-2 font-display text-sm font-semibold">
+          Portfolio value over time
+          {frozen ? (
+            <button
+              type="button"
+              onClick={clearFrozen}
+              title="Unfreeze and return to actual holdings"
+              aria-label="Unfreeze holdings"
+              className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[0.68rem] font-semibold text-primary transition-colors hover:bg-primary/20"
+            >
+              <Snowflake className="size-3" />
+              Frozen · {frozen.label}
+              <X className="size-3" />
+            </button>
+          ) : null}
+        </h3>
         <div className="flex flex-wrap items-center gap-1.5">
           {showToggle ? (
             <div
@@ -264,7 +313,8 @@ function PriceHistoryTab({
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <div className="rounded-xl border border-border/60 bg-surface px-3 py-2">
             <p className="text-[0.68rem] uppercase tracking-wide text-muted-foreground">
-              {activeMode === "profit" ? "Starting P/L" : "Start"} ({formatLabel(timelinePoints[0]!.time)})
+              {activeMode === "profit" ? "Starting P/L" : "Start"} (
+              {formatLabel(timelinePoints[historyStats.startIdx]!.time)})
             </p>
             <p className="num text-sm font-medium">{formatNpr(historyStats.start, { compact: compactNumbers })}</p>
           </div>
@@ -317,15 +367,30 @@ function PriceHistoryTab({
           if (!point) return null;
           const count = point.breakdown.length;
           return (
-            <p className="text-center text-[0.65rem] text-muted-foreground">
-              {count} {count === 1 ? "stock" : "stocks"}
-            </p>
+            <div className="space-y-0.5 text-center">
+              {frozen ? (
+                <p className="text-[0.62rem] font-semibold text-primary">Frozen units · as of {frozen.label}</p>
+              ) : null}
+              <p className="text-[0.65rem] text-muted-foreground">
+                {count} {count === 1 ? "stock" : "stocks"}
+              </p>
+            </div>
           );
         }}
       />
 
       {selectedPoint ? (
-        <PointBreakdown point={selectedPoint} formatLabel={formatLabel} onPickScrip={onPickScrip} costOf={waccOf} />
+        <PointBreakdown
+          point={selectedPoint}
+          formatLabel={formatLabel}
+          onPickScrip={onPickScrip}
+          costOf={waccOf}
+          onFreezeAt={freezeAtPoint}
+          frozenPointTime={frozen?.pointTime ?? undefined}
+          onUnfreeze={clearFrozen}
+          prevValue={prevPointValue}
+          prevCloses={prevCloses}
+        />
       ) : null}
 
       <p className="text-[0.68rem] text-muted-foreground">
@@ -337,6 +402,9 @@ function PriceHistoryTab({
           : granularity === "year"
             ? "Year-end closing values from the YONEPSE LTP archive. Hover for the per-stock breakdown. Click a point to pin it below."
             : "Month-end closing values from the YONEPSE LTP archive. Hover for the per-stock breakdown. Click a point to pin it below."}
+        {frozen
+          ? ` Frozen at ${frozen.label}: units stay as held that day, later buys and sells are ignored.`
+          : " Freeze here in the breakdown pins that day's units so only they move afterward."}
       </p>
     </div>
   );
@@ -350,6 +418,9 @@ export function PointBreakdown({
   costOf,
   prevValue,
   prevCloses,
+  onFreezeAt,
+  frozenPointTime,
+  onUnfreeze,
 }: {
   point: PortfolioHistoryPoint;
   formatLabel: (time: number) => string;
@@ -360,7 +431,13 @@ export function PointBreakdown({
   prevValue?: number | null | undefined;
   /** Previous point's close per symbol (uppercase); when given, a per-row Chg % column appears. */
   prevCloses?: Record<string, number> | undefined;
+  /** When given, a Freeze here button pins this point's date as the freeze cutoff. */
+  onFreezeAt?: ((pointTime: number) => void) | undefined;
+  /** Freeze point's epoch; when it equals this point, the button reads Unfreeze. */
+  frozenPointTime?: number | undefined;
+  onUnfreeze?: (() => void) | undefined;
 }) {
+  const frozenAtPoint = frozenPointTime != null && frozenPointTime === point.time;
   type Key = "symbol" | "close" | "change" | "units" | "value" | "cost" | "profit";
   const { sort, toggle } = useSort<Key>(
     { key: "value", dir: "desc" },
@@ -427,26 +504,43 @@ export function PointBreakdown({
     <div className="overflow-clip rounded-xl border border-border/60 bg-surface">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
         <h4 className="text-xs font-semibold">Held on {formatLabel(point.time)}</h4>
-        <span className="num text-xs text-muted-foreground">
-          {showCost ? (
-            <>
-              <span className={cn("font-semibold", tone(totalProfit))}>
-                {sign(totalProfit)}
-                {formatNpr(Math.abs(totalProfit))}
-              </span>{" "}
-              profit ·{" "}
-            </>
+        <span className="flex items-center gap-2">
+          {onFreezeAt || onUnfreeze ? (
+            <button
+              type="button"
+              onClick={() => (frozenAtPoint && onUnfreeze ? onUnfreeze() : onFreezeAt?.(point.time))}
+              title={
+                frozenAtPoint
+                  ? "Unfreeze and return to actual holdings"
+                  : "Freeze units as held on this date and ignore later trades"
+              }
+              className="inline-flex items-center gap-1 rounded-full border border-primary/50 bg-primary/10 px-2.5 py-1 text-[0.68rem] font-medium text-primary transition-colors hover:bg-primary/20"
+            >
+              {frozenAtPoint ? <X className="size-3.5" /> : <Snowflake className="size-3.5" />}
+              {frozenAtPoint ? "Unfreeze" : "Freeze here"}
+            </button>
           ) : null}
-          {formatNpr(point.value)} across {rows.length} stock{rows.length === 1 ? "" : "s"}
-          {dayPct !== null ? (
-            <>
-              {" · "}
-              <span className={cn("font-semibold", tone(dayPct))}>
-                {sign(dayPct)}
-                {dayPct.toFixed(2)}% vs prev close
-              </span>
-            </>
-          ) : null}
+          <span className="num text-xs text-muted-foreground">
+            {showCost ? (
+              <>
+                <span className={cn("font-semibold", tone(totalProfit))}>
+                  {sign(totalProfit)}
+                  {formatNpr(Math.abs(totalProfit))}
+                </span>{" "}
+                profit ·{" "}
+              </>
+            ) : null}
+            {formatNpr(point.value)} across {rows.length} stock{rows.length === 1 ? "" : "s"}
+            {dayPct !== null ? (
+              <>
+                {" · "}
+                <span className={cn("font-semibold", tone(dayPct))}>
+                  {sign(dayPct)}
+                  {dayPct.toFixed(2)}% vs prev close
+                </span>
+              </>
+            ) : null}
+          </span>
         </span>
       </header>
       <Table>
@@ -522,7 +616,9 @@ export function PointBreakdown({
                   {b.symbol}
                 </button>
               </TableCell>
-              <TableCell className="num text-right">{formatNpr(b.close)}</TableCell>
+              <TableCell className="num text-right">
+                <Money amount={formatNumber(b.close)} currency="NPR" />
+              </TableCell>
               {showChange ? (
                 <TableCell className={cn("num text-right", b.change !== null && tone(b.change))}>
                   {b.change === null || b.changeValue === null ? (
@@ -851,8 +947,6 @@ function DividendHistoryTab({ onPickScrip }: { onPickScrip: (scrip: string) => v
   const dividends = useQuery(dividendsQuery());
   const items: TransactionItem[] = q.data?.items ?? [];
   const [year, setYear] = useState<string>("all");
-  const globalTxns = useGlobalTxns();
-  const hasForeignDivs = useMemo(() => globalTxns.some((t) => t.side === "DIV"), [globalTxns]);
 
   // Carry-forward snapshots per scrip, from the actual transaction balances.
   const snapshotsBySymbol = useMemo(() => {
@@ -1073,7 +1167,7 @@ function DividendHistoryTab({ onPickScrip }: { onPickScrip: (scrip: string) => v
 
       <div className="space-y-2">
         {grouped.length === 0 ? (
-          hasForeignDivs ? null : year !== "all" ? (
+          year !== "all" ? (
             <EmptyBlock
               title={`No dividends in ${year}`}
               description="Nothing matched this year. Pick another year above or tap a stat card to filter."
@@ -1144,14 +1238,6 @@ function DividendHistoryTab({ onPickScrip }: { onPickScrip: (scrip: string) => v
         company&apos;s face value (indicative, actual payouts depend on the company&apos;s final records and 5% tax is
         withheld at source.
       </p>
-
-      {hasForeignDivs ? (
-        <GlobalDividendsPanel
-          txns={globalTxns}
-          title="Foreign dividends"
-          description="Cash your broker statements show for imported global holdings, converted at current FX"
-        />
-      ) : null}
     </div>
   );
 }

@@ -1554,7 +1554,9 @@ function PortfolioPage() {
 
       {view === "global" && globalSectors.length > 0 ? <SectorAllocationPanel sectors={globalSectors} /> : null}
 
-      {view === "global" && globalEnriched.holdings.length > 0 ? <GlobalHistoryPanel txns={globalTxns} /> : null}
+      {view === "global" && globalEnriched.holdings.length > 0 ? (
+        <GlobalHistoryPanel txns={globalTxns} onPickSymbol={setGlobalPicked} />
+      ) : null}
 
       {view === "global" ? <GlobalDividendsPanel txns={globalTxns} onPickSymbol={setGlobalPicked} /> : null}
 

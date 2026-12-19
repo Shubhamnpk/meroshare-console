@@ -21,8 +21,7 @@ import { CHART_RANGES } from "@/lib/charts/ranges";
 import { deriveGlobalLots, deriveSymbolEarned, sameNativeCurrency } from "@/lib/world/lots";
 import { formatDisplay, useDisplayCurrency, useDisplayRates } from "@/lib/world/display";
 import type { WorldRange } from "@/lib/world/feed.server";
-import { toNpr } from "@/lib/world/fx";
-import { formatDate, formatHoldingTime, formatNpr, formatPreciseAge, formatTimeOfDay } from "@/lib/format";
+import { formatDate, formatHoldingTime, formatPreciseAge, formatTimeOfDay } from "@/lib/format";
 import { formatDistanceToNow } from "date-fns";
 import { daysBetween } from "@/lib/calc/fees";
 
@@ -176,11 +175,24 @@ export function GlobalLotsDialog({
   // dividends. Banked legs arrive in the earned currency (usually file-stated
   // GBP), so the total converts each leg into the display currency.
   const displayCurrency = useDisplayCurrency();
-  const convRates = useDisplayRates([currency, earned.currency]);
+  const convRates = useDisplayRates([currency, earned.currency, ...lotRows.map((r) => r.lot.currency)]);
   const toD = (v: number, from: string) => {
     const r = convRates?.[from];
     return r == null ? null : v * r;
   };
+  // Return money reads in the Settings display currency first, with the
+  // native figure kept as a muted aside. Native alone while FX loads or is
+  // unavailable, never a blank or a mixed-currency sum.
+  const moneyD = (v: number, from: string) => {
+    const d = toD(v, from);
+    return d == null ? native(Math.abs(v), from) : formatDisplay(Math.abs(d), displayCurrency);
+  };
+  const nativeAside = (v: number, from: string) =>
+    toD(v, from) == null || sameNativeCurrency(from, displayCurrency) ? null : (
+      <span className="ml-1.5 text-[0.68rem] font-medium text-muted-foreground">
+        {`${v >= 0 ? "+" : "−"}${native(Math.abs(v), from)}`}
+      </span>
+    );
   const lotsD = toD(lotsGain, currency);
   const bankedD = toD(earned.banked, earned.currency);
   const divsD = toD(earned.dividends, earned.currency);
@@ -218,7 +230,8 @@ export function GlobalLotsDialog({
               <span className="text-xs font-medium">Combined across lots</span>
               <span className={`num text-sm font-bold ${lotsGain >= 0 ? "text-gain" : "text-loss"}`}>
                 {lotsGain >= 0 ? "+" : "−"}
-                {native(Math.abs(lotsGain), currency)} ({lotsGainPct.toFixed(2)}%)
+                {moneyD(lotsGain, currency)} ({lotsGainPct.toFixed(2)}%)
+                {nativeAside(lotsGain, currency)}
               </span>
             </div>
           ) : null}
@@ -236,14 +249,18 @@ export function GlobalLotsDialog({
                     <span className="text-muted-foreground">Return on {native(earned.soldQty, "")} sold</span>
                     <span className={`num font-bold ${earned.banked >= 0 ? "text-gain" : "text-loss"}`}>
                       {earned.banked >= 0 ? "+" : "−"}
-                      {native(Math.abs(earned.banked), earned.currency)}
+                      {moneyD(earned.banked, earned.currency)}
+                      {nativeAside(earned.banked, earned.currency)}
                     </span>
                   </div>
                 ) : null}
                 {earned.dividends > 0 ? (
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="text-muted-foreground">Dividends received</span>
-                    <span className="num font-bold text-gain">+{native(earned.dividends, earned.currency)}</span>
+                    <span className="num font-bold text-gain">
+                      +{moneyD(earned.dividends, earned.currency)}
+                      {nativeAside(earned.dividends, earned.currency)}
+                    </span>
                   </div>
                 ) : null}
                 <div className="flex items-center justify-between gap-2 border-t border-border/40 pt-1.5">
@@ -299,8 +316,8 @@ export function GlobalLotsDialog({
                           {r.time ? ` · ${r.time}` : ""}
                         </p>
                         <p className="num text-[0.68rem] text-muted-foreground">
-                          in {native(r.lot.qty * r.lot.price, r.lot.currency)} @ {native(r.lot.price, r.lot.currency)} →{" "}
-                          {native(ltp, currency)}
+                          in {moneyD(r.lot.qty * r.lot.price, r.lot.currency)} @ {moneyD(r.lot.price, r.lot.currency)} →{" "}
+                          {moneyD(ltp, currency)}
                         </p>
                       </div>
                       <div className="shrink-0 text-right">
@@ -313,7 +330,8 @@ export function GlobalLotsDialog({
                         {r.live ? (
                           <p className={`num mt-1 text-xs font-bold ${r.gain >= 0 ? "text-gain" : "text-loss"}`}>
                             {r.gain >= 0 ? "+" : "−"}
-                            {native(Math.abs(r.gain), currency)} ({r.pct.toFixed(2)}%)
+                            {moneyD(r.gain, r.lot.currency)} ({r.pct.toFixed(2)}%)
+                            {nativeAside(r.gain, r.lot.currency)}
                           </p>
                         ) : (
                           <p className="num mt-1 text-xs font-semibold text-muted-foreground">—</p>
@@ -387,30 +405,6 @@ export function GlobalPositionSheet({
   const divTotal = divTxns.reduce((s, t) => s + t.qty * t.price, 0);
   const buyCostNative = lots.filter((t) => t.side === "BUY").reduce((s, t) => s + t.qty * t.price, 0);
   const divYield = buyCostNative > 0 ? (divTotal / buyCostNative) * 100 : 0;
-  const [npr, setNpr] = useState<{ avg: number | null; ltp: number | null; value: number | null }>({
-    avg: null,
-    ltp: null,
-    value: null,
-  });
-  useEffect(() => {
-    let live = true;
-    setNpr({ avg: null, ltp: null, value: null });
-    if (!holding || !quote.data || quote.data.ltp <= 0) return;
-    const { avgPrice, currency, qty } = holding;
-    const liveCcy = quote.data.currency ?? currency;
-    void (async () => {
-      const [avg, ltp] = await Promise.all([toNpr(avgPrice, currency), toNpr(quote.data!.ltp, liveCcy)]);
-      if (!live) return;
-      setNpr({
-        avg,
-        ltp,
-        value: ltp != null ? qty * ltp : null,
-      });
-    })();
-    return () => {
-      live = false;
-    };
-  }, [holding, quote.data]);
 
   const ltp = quote.data?.ltp ?? 0;
   const currency = quote.data?.currency ?? holding?.currency ?? "";
@@ -426,6 +420,19 @@ export function GlobalPositionSheet({
   const gross = holding && ltp > 0 ? holding.qty * (ltp - holding.avgPrice) : 0;
   const grossBase = holding ? holding.qty * holding.avgPrice : 0;
   const grossPct = grossBase > 0 ? (gross / grossBase) * 100 : 0;
+  // Position money reads in native first with the Settings display currency
+  // underneath (avg/cost/value) or first (Return, so it matches the lots
+  // dialog it opens). Rates come from the server FX the dialog already uses.
+  const displayCurrency = useDisplayCurrency();
+  const dispRates = useDisplayRates([currency, holdingCcy]);
+  const toDisp = (v: number, from: string) => {
+    const r = from ? dispRates?.[from] : null;
+    return r == null ? null : v * r;
+  };
+  const avgDisp = holding ? toDisp(holding.avgPrice, holdingCcy) : null;
+  const costDisp = holding ? toDisp(costNative, holdingCcy) : null;
+  const valueDisp = holding && ltp > 0 ? toDisp(holding.qty * ltp, currency) : null;
+  const grossDisp = toDisp(gross, currency);
   // Session + freshness for the chart header (also shown in Market stats).
   const sessionStart = quote.data?.sessionStart ?? 0;
   const sessionEnd = quote.data?.sessionEnd ?? 0;
@@ -536,23 +543,29 @@ export function GlobalPositionSheet({
                         <div>
                           <p className="text-[0.65rem] uppercase tracking-wide text-muted-foreground">Avg cost</p>
                           <p className="num text-sm font-medium">{native(holding.avgPrice, currency)}</p>
-                          <p className="num text-xs text-muted-foreground">
-                            {npr.avg != null ? formatNpr(npr.avg) : "—"}
-                          </p>
+                          {!sameNativeCurrency(holdingCcy, displayCurrency) ? (
+                            <p className="num text-xs text-muted-foreground">
+                              {avgDisp != null ? formatDisplay(avgDisp, displayCurrency) : "—"}
+                            </p>
+                          ) : null}
                         </div>
                         <div>
                           <p className="text-[0.65rem] uppercase tracking-wide text-muted-foreground">Cost</p>
                           <p className="num text-sm font-medium">{native(costNative, currency)}</p>
-                          <p className="num text-xs text-muted-foreground">
-                            {npr.avg != null ? formatNpr(holding.qty * npr.avg) : "—"}
-                          </p>
+                          {!sameNativeCurrency(holdingCcy, displayCurrency) ? (
+                            <p className="num text-xs text-muted-foreground">
+                              {costDisp != null ? formatDisplay(costDisp, displayCurrency) : "—"}
+                            </p>
+                          ) : null}
                         </div>
                         <div>
                           <p className="text-[0.65rem] uppercase tracking-wide text-muted-foreground">Value</p>
                           <p className="num text-sm font-medium">{native(holding.qty * ltp, currency)}</p>
-                          <p className="num text-xs text-muted-foreground">
-                            {npr.value != null ? formatNpr(npr.value) : "—"}
-                          </p>
+                          {!sameNativeCurrency(currency, displayCurrency) ? (
+                            <p className="num text-xs text-muted-foreground">
+                              {valueDisp != null ? formatDisplay(valueDisp, displayCurrency) : "—"}
+                            </p>
+                          ) : null}
                         </div>
                       </div>
                       <div className="mt-3 rounded-xl border border-border/40 overflow-hidden">
@@ -579,7 +592,15 @@ export function GlobalPositionSheet({
                             className={`num text-sm font-bold underline decoration-primary/30 decoration-dotted underline-offset-2 ${gross >= 0 ? "text-gain" : "text-loss"}`}
                           >
                             {gross >= 0 ? "+" : "−"}
-                            {native(Math.abs(gross), currency)} ({grossPct.toFixed(2)}%)
+                            {grossDisp != null
+                              ? formatDisplay(Math.abs(grossDisp), displayCurrency)
+                              : native(Math.abs(gross), currency)}{" "}
+                            ({grossPct.toFixed(2)}%)
+                            {grossDisp != null && !sameNativeCurrency(currency, displayCurrency) ? (
+                              <span className="ml-1.5 text-xs font-medium text-muted-foreground no-underline">
+                                {native(Math.abs(gross), currency)}
+                              </span>
+                            ) : null}
                           </span>
                         </button>
                         <button
